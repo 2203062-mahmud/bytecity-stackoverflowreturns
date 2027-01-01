@@ -105,9 +105,16 @@ def _same_request(item: dict, action: Action) -> bool:
     )
 
 
+def _mark_recovered(action: Action, how: str) -> None:
+    """Call it before the status changes: only an unknown result counts as a failure."""
+    if action.status == "UNKNOWN":
+        action.recovery = how
+
+
 async def _take_answer(services: Services, action: Action, received: dict) -> None:
     async with services.sessions.begin() as session:
         stored = await session.get_one(Action, action.id)
+        _mark_recovered(stored, "Found in the bank's list of freeze requests")
         if received["status"] == "PENDING":
             stored.status = "SENT"
             return
@@ -144,6 +151,7 @@ async def _reconcile_freeze_status(services: Services, run: Run, action: Action)
         return
     async with services.sessions.begin() as session:
         stored = await session.get_one(Action, action.id)
+        _mark_recovered(stored, "The freeze itself showed that it had worked")
         stored.status = "DONE"
         stored.result = {"status": "ACCEPTED"}
         row = await session.scalar(
@@ -187,6 +195,7 @@ async def _resend(services: Services, run: Run, case: Case, action: Action) -> N
         return
     async with services.sessions.begin() as session:
         stored = await session.get_one(Action, action.id)
+        _mark_recovered(stored, "Sent again, and it arrived")
         stored.status = "SENT"
         stored.city_action_id = answer.get("action_id")
 

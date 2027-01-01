@@ -32,6 +32,7 @@ from app.llm.contract import (
 from app.llm.fallback import FallbackLLMService
 
 USED_CORRECTION = "An officer's correction of an earlier decision was taken into account."
+NO_EXPLANATION = "None found that fits the records"
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class Judgement:
     decided_by: str = "CODE"
     evidence_ids: list[str] = field(default_factory=list)
     correction_ids: list[str] = field(default_factory=list)
+    innocent_explanation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,7 @@ class Opinion:
     reason: str
     decided_by: str
     evidence_ids: list[str]
+    innocent_explanation: str | None
 
 
 # The same facts are paid for once. After a restart the models are simply asked again.
@@ -72,11 +75,20 @@ async def judge_account(
     clear = None
     if innocent and suspicious < 2:
         reason = f"Not frozen: {innocent}"
-        clear = Judgement(Verdict.INNOCENT, False, False, reason, account.signals)
+        clear = Judgement(
+            Verdict.INNOCENT, False, False, reason, account.signals, innocent_explanation=innocent
+        )
     elif suspicious >= 2 and innocent is None and not _may_be_ordinary(account):
         names = ", ".join(s.name for s in signals if s.direction == "SUSPICIOUS")
         reason = f"Independent signals: {names}"
-        clear = Judgement(Verdict.INVOLVED, True, False, reason, account.signals)
+        clear = Judgement(
+            Verdict.INVOLVED,
+            True,
+            False,
+            reason,
+            account.signals,
+            innocent_explanation=NO_EXPLANATION,
+        )
 
     corrections = await corrections_like(services, case, flow, facts.account_type, account.signals)
     if clear and all(one.verdict is clear.verdict for one in corrections):
@@ -102,6 +114,7 @@ async def judge_account(
         opinion.decided_by,
         opinion.evidence_ids,
         [one.id for one in corrections],
+        opinion.innocent_explanation or innocent or NO_EXPLANATION,
     )
 
 
@@ -164,6 +177,7 @@ async def _opinion(
         reason=_explain(review),
         decided_by="CODE_AND_LLM" if result.calls else "FALLBACK",
         evidence_ids=review.evidence_ids,
+        innocent_explanation=review.innocent_explanation if result.calls else None,
     )
     if result.calls:
         _opinions[question] = opinion
@@ -171,7 +185,7 @@ async def _opinion(
 
 
 def _explain(review: AccountReview) -> str:
-    parts = [review.reason, f"Innocent explanation considered: {review.innocent_explanation}"]
+    parts = [review.reason]
     if review.missing:
         parts.append(f"Still unknown: {'; '.join(review.missing)}")
     return " ".join(parts)

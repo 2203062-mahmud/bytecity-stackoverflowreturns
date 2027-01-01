@@ -172,12 +172,13 @@ class Dispatcher:
         await self._correct_clock(event)
         handler = HANDLERS.get(event.kind)
         problem = None if handler else f"No handler for {event.kind}"
+        recovery = None
         for attempt in range(1, ATTEMPTS + 1):
             if handler is None:
                 break
             try:
                 await handler(self._services, event)
-                problem = None
+                recovery = f"Worked on attempt {attempt}" if problem else None
                 break
             except Exception as error:
                 problem = mask_phones(f"{type(error).__name__}: {error}")
@@ -188,6 +189,7 @@ class Dispatcher:
             stored = await session.get_one(Event, event.id)
             stored.processed_real = datetime.now(UTC)
             stored.error = problem
+            stored.recovery = recovery
 
     async def _correct_clock(self, event: Event) -> None:
         async with self._services.sessions.begin() as session:

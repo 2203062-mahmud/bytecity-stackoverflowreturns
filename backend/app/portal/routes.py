@@ -1,7 +1,7 @@
 """Admin and bank-portal reads. Hidden fields are removed here, not in the page."""
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -28,7 +28,7 @@ from app.db.models import (
     SeenAccount,
     SeenTransfer,
 )
-from app.engine.clock import city_clock
+from app.engine.clock import CITY_TIME, city_clock
 from app.llm.contract import Verdict
 from app.portal.auth import BANKS, require_admin, require_officer
 from app.portal.costs import cost_report
@@ -245,6 +245,7 @@ async def overview(request: Request, run_id: str | None = None) -> dict:
             "RELEASE_REFUSED",
         ]
     }
+    failed = await _failures(request, str(run.id), None)
     for case in cases:
         if case.outcome in outcomes:
             outcomes[case.outcome] += 1
@@ -263,9 +264,9 @@ async def overview(request: Request, run_id: str | None = None) -> dict:
             "frozen": sum(f.amount for f in freezes if f.status == "ACTIVE"),
             "cashed_out": cashed_out(thefts, flows),
         },
-        "failures": await _failure_count(request, run.id),
+        "failures": len(failed),
         "llm_cost_usd": cost,
-        "banks": await _bank_totals(request, run.id, cases, freezes),
+        "banks": _bank_totals(cases, flows, freezes, failed),
     }
 
 
@@ -382,11 +383,16 @@ async def list_cases(
     return page(items, limit, offset)
 
 
+def _banks_involved(case: Case, flows: list[MoneyFlow]) -> set[str]:
+    """The caller's bank, and every bank that the stolen money reached."""
+    return {case.caller_bank, *(f.bank for f in flows if f.case_id == case.id and f.bank)}
+
+
 async def _case_summary(session, case: Case, view: str) -> dict:
     flows = list(await session.scalars(select(MoneyFlow).where(MoneyFlow.case_id == case.id)))
     decisions = list(await session.scalars(select(Decision).where(Decision.case_id == case.id)))
     freezes = list(await session.scalars(select(Freeze).where(Freeze.case_id == case.id)))
-    banks = sorted({case.caller_bank, *(flow.bank for flow in flows if flow.bank)})
+    banks = sorted(_banks_involved(case, flows))
     attention = []
     reason = None
     if any(d.unsure for d in decisions):
@@ -438,6 +444,11 @@ async def one_case(case_id: str, request: Request) -> dict:
             await session.scalars(select(Correction).where(Correction.case_id == case.id))
         )
         used = await _describe_used_corrections(session, user, decisions)
+        bases = {d.basis for d in decisions if d.basis}
+        cited = await session.scalars(
+            select(Document).where(Document.run_id == case.run_id, Document.id.in_(bases))
+        )
+        titles = {document.id: document.title for document in cited}
         body = await _case_summary(session, case, view) | {
             "city_now": _city_now(run),
             "corrections": [],
@@ -489,9 +500,11 @@ async def one_case(case_id: str, request: Request) -> dict:
             "confidence": "LOW" if d.unsure else "HIGH",
             "reason": d.reason,
             "signals": d.signals,
-            "innocent_explanation": None,
+            "innocent_explanation": d.innocent_explanation,
             "unsure_about": ["The decision is unsure"] if d.unsure else [],
-            "documents": [{"id": d.basis, "title": d.basis}] if d.basis else [],
+            "documents": [{"id": d.basis, "title": titles.get(d.basis, d.basis)}]
+            if d.basis
+            else [],
             "evidence": d.evidence,
             "decided_by": d.decided_by,
             "corrections_used": [used[one] for one in d.corrections_used if one in used],
@@ -726,7 +739,11 @@ async def list_notices(request: Request, limit: int = 20, offset: int = 0) -> di
         rows = await session.scalars(
             select(Notice).where(Notice.bank == user.bank).order_by(Notice.updated_real.desc())
         )
-        items = [_notice(row) for row in rows]
+        officers = await session.scalars(
+            select(PortalUser).where(PortalUser.role == "OFFICER", PortalUser.bank == user.bank)
+        )
+        names = {officer.id: officer.name for officer in officers}
+        items = [_notice(row, names.get(row.updated_by)) for row in rows]
     return page(items, limit, offset)
 
 
@@ -740,7 +757,7 @@ async def add_notice(request: Request, body: NoticeBody) -> dict:
         row = Notice(bank=user.bank, updated_by=user.id, **dict(body))
         session.add(row)
         await session.flush()
-        return _notice(row)
+        return _notice(row, user.name)
 
 
 @router.put("/api/notices/{notice_id}")
@@ -754,7 +771,7 @@ async def edit_notice(notice_id: str, request: Request, body: NoticeBody) -> dic
         row.title, row.body = body.title, body.body
         row.starts_on, row.ends_on = body.starts_on, body.ends_on
         row.updated_by, row.updated_real = user.id, datetime.now(UTC)
-        return _notice(row)
+        return _notice(row, user.name)
 
 
 @router.delete("/api/notices/{notice_id}", status_code=204)
@@ -767,7 +784,7 @@ async def delete_notice(notice_id: str, request: Request) -> None:
         await session.delete(row)
 
 
-def _notice(row: Notice) -> dict:
+def _notice(row: Notice, officer: str | None) -> dict:
     return {
         "notice_id": str(row.id),
         "bank": row.bank,
@@ -775,7 +792,7 @@ def _notice(row: Notice) -> dict:
         "body": row.body,
         "starts_on": row.starts_on.isoformat() if row.starts_on else None,
         "ends_on": row.ends_on.isoformat() if row.ends_on else None,
-        "updated_by": str(row.updated_by),
+        "updated_by": officer or str(row.updated_by),
         "updated_at_real": row.updated_real.isoformat(),
     }
 
@@ -794,47 +811,13 @@ async def list_documents(
     async with request.app.state.database.sessions() as session:
         run = await _latest_run(session, run_id)
         rows = list(await session.scalars(select(Document).where(Document.run_id == run.id)))
-    library = [
-        LibraryDocument(
-            row.id, row.issuer, row.title, row.effective, row.replaces, row.withdrawn_at, row.text
-        )
-        for row in rows
+    items = [
+        item
+        for item in _describe_documents(run, rows)
+        if (not issuer or item["issuer"] == issuer)
+        and (in_force is None or item["in_force"] == in_force)
+        and (not q or q.lower() in item["title"].lower() or q.lower() in item["id"].lower())
     ]
-    on = (run.starts_at or datetime.now(UTC)).date()
-    items = []
-    for row in rows:
-        force = force_of(
-            LibraryDocument(
-                row.id,
-                row.issuer,
-                row.title,
-                row.effective,
-                row.replaces,
-                row.withdrawn_at,
-                row.text,
-            ),
-            library,
-            on,
-        )
-        if issuer and row.issuer != issuer:
-            continue
-        if in_force is True and not force.in_force:
-            continue
-        if in_force is False and force.in_force:
-            continue
-        if q and q.lower() not in row.title.lower() and q.lower() not in row.id.lower():
-            continue
-        items.append(
-            {
-                "id": row.id,
-                "issuer": row.issuer,
-                "title": row.title,
-                "effective": row.effective.isoformat(),
-                "format": row.format,
-                "in_force": force.in_force,
-                "why_not": force.why_not,
-            }
-        )
     return page(items, limit, offset)
 
 
@@ -853,22 +836,42 @@ async def one_document(document_id: str, request: Request, run_id: str | None = 
     await require_officer(request)
     async with request.app.state.database.sessions() as session:
         run = await _latest_run(session, run_id)
-        row = await session.get(Document, (run.id, document_id))
-    if row is None:
+        rows = list(await session.scalars(select(Document).where(Document.run_id == run.id)))
+    text = next((row.text for row in rows if row.id == document_id), None)
+    if text is None:
         raise ApiError(404, "NOT_FOUND", "There is no such document.")
-    return {
-        "id": row.id,
-        "issuer": row.issuer,
-        "title": row.title,
-        "effective": row.effective.isoformat(),
-        "format": row.format,
-        "body": row.text,
-        "in_force": row.withdrawn_at is None,
-        "why_not": None if row.withdrawn_at is None else "WITHDRAWN",
-    }
+    [item] = [item for item in _describe_documents(run, rows) if item["id"] == document_id]
+    return item | {"body": text}
+
+
+def _describe_documents(run: Run, rows: list[Document]) -> list[dict]:
+    """Every document of a run. Whether one is in force depends on the others too."""
+    library = [
+        LibraryDocument(
+            row.id, row.issuer, row.title, row.effective, row.replaces, row.withdrawn_at, row.text
+        )
+        for row in rows
+    ]
+    on = (run.starts_at or datetime.now(UTC)).date()
+    items = []
+    for row, document in zip(rows, library, strict=True):
+        force = force_of(document, library, on)
+        items.append(
+            {
+                "id": row.id,
+                "issuer": row.issuer,
+                "title": row.title,
+                "effective": row.effective.isoformat(),
+                "format": row.format,
+                "in_force": force.in_force,
+                "why_not": force.why_not,
+            }
+        )
+    return items
 
 
 async def _failures(request: Request, run_id: str | None, kind: str | None) -> list[dict]:
+    """What broke in a run, newest first, and how it was solved."""
     async with request.app.state.database.sessions() as session:
         run = await _latest_run(session, run_id)
         events = list(
@@ -876,69 +879,93 @@ async def _failures(request: Request, run_id: str | None, kind: str | None) -> l
                 select(Event).where(Event.run_id == run.id, Event.error.is_not(None))
             )
         )
-        actions = list(
-            await session.scalars(
-                select(Action).where(
-                    Action.run_id == run.id, Action.status.in_(["FAILED", "UNKNOWN"])
-                )
-            )
-        )
+        actions = list(await session.scalars(select(Action).where(Action.run_id == run.id)))
+        freezes = await session.scalars(select(Freeze).where(Freeze.run_id == run.id))
+        freeze_banks = {freeze.city_freeze_id: freeze.bank for freeze in freezes}
     items = []
     for event in events:
         items.append(
             {
                 "id": str(event.id),
-                "at": event.at.isoformat(),
+                "at": event.at.astimezone(CITY_TIME).isoformat(),
                 "type": "INTERNAL",
                 "bank": event.payload.get("bank"),
                 "case_id": None,
                 "summary": event.error,
-                "recovered": False,
-                "recovery": None,
+                "recovered": event.recovery is not None,
+                "recovery": event.recovery,
             }
         )
     for action in actions:
-        failure_type = "BANK_TIMEOUT" if action.status == "UNKNOWN" else "ACTION_REJECTED"
+        # A solved action has moved on to another status since its answer was lost.
+        status = "UNKNOWN" if action.recovery else action.status
+        if status not in {"FAILED", "UNKNOWN"}:
+            continue
+        recovery = action.recovery
+        if status == "FAILED" and _worked_later(action, actions):
+            recovery = "A later request worked"
+        body = action.body
         items.append(
             {
                 "id": str(action.id),
-                "at": action.created_at.isoformat(),
-                "type": failure_type,
-                "bank": (action.body or {}).get("bank"),
+                "at": _city_time(run, action.created_at).isoformat(),
+                "type": "BANK_TIMEOUT" if status == "UNKNOWN" else "ACTION_REJECTED",
+                "bank": _bank_of(body.get("account_id")) or freeze_banks.get(body.get("freeze_id")),
                 "case_id": str(action.case_id),
-                "summary": f"{action.type} ended as {action.status}",
-                "recovered": False,
-                "recovery": None,
+                "summary": f"{action.type} ended as {status}",
+                "recovered": recovery is not None,
+                "recovery": recovery,
             }
         )
     if kind:
         items = [item for item in items if item["type"] == kind]
-    return items
+    return sorted(items, key=lambda item: item["at"], reverse=True)
 
 
-async def _failure_count(request: Request, run_id) -> int:
-    return len(await _failures(request, str(run_id), None))
+def _worked_later(failed: Action, actions: list[Action]) -> bool:
+    """Whether the same request, about the same thing, succeeded after this one failed."""
+
+    def subject(action: Action) -> tuple:
+        names = ("type", "account_id", "freeze_id", "info")
+        return action.case_id, *(action.body.get(name) for name in names)
+
+    return any(
+        later.created_at > failed.created_at
+        and subject(later) == subject(failed)
+        and later.status == "DONE"
+        and (later.result or {}).get("status") not in {"REJECTED", "REFUSED"}
+        for later in actions
+    )
 
 
-async def _bank_totals(
-    request: Request, run_id, cases: list[Case], freezes: list[Freeze]
+def _city_time(run: Run, real: datetime) -> datetime:
+    """The city time at a real moment of this run."""
+    clock = city_clock(run)
+    if clock is None:
+        return real.astimezone(CITY_TIME)
+    minutes = (real - clock.real).total_seconds() / clock.seconds_per_minute
+    at = clock.at + timedelta(minutes=minutes)
+    return min(at, clock.ends_at) if clock.ends_at else at
+
+
+def _bank_totals(
+    cases: list[Case], flows: list[MoneyFlow], freezes: list[Freeze], failed: list[dict]
 ) -> list[dict]:
-    totals = []
-    for bank in sorted(BANKS):
-        totals.append(
-            {
-                "bank": bank,
-                "cases": sum(1 for case in cases if case.caller_bank == bank),
-                "frozen": sum(
-                    freeze.amount
-                    for freeze in freezes
-                    if (freeze.bank or _bank_of(freeze.account_id)) == bank
-                    and freeze.status == "ACTIVE"
-                ),
-                "last_error_at": None,
-            }
-        )
-    return totals
+    involved = [_banks_involved(case, flows) for case in cases]
+    return [
+        {
+            "bank": bank,
+            "cases": sum(1 for banks in involved if bank in banks),
+            "frozen": sum(
+                freeze.amount
+                for freeze in freezes
+                if (freeze.bank or _bank_of(freeze.account_id)) == bank
+                and freeze.status == "ACTIVE"
+            ),
+            "last_error_at": max((f["at"] for f in failed if f["bank"] == bank), default=None),
+        }
+        for bank in sorted(BANKS)
+    ]
 
 
 async def _linked_flows(session, case: Case) -> list[MoneyFlow]:

@@ -93,6 +93,7 @@ class Event(Base):
     received_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
     processed_real: Mapped[datetime | None]
     error: Mapped[str | None]
+    recovery: Mapped[str | None]  # How the error was solved, if it was.
 
 
 class Document(Base):
@@ -260,6 +261,7 @@ class Action(Base):
     idempotency_key: Mapped[str]
     status: Mapped[str]
     result: Mapped[dict[str, Any] | None]
+    recovery: Mapped[str | None]  # How we found out, after an answer was lost.
     created_at: Mapped[datetime]
 
 
@@ -291,6 +293,7 @@ class Decision(Base):
     type: Mapped[str]
     verdict: Mapped[str]
     reason: Mapped[str]
+    innocent_explanation: Mapped[str | None]
     account_id: Mapped[str | None]
     amount: Mapped[int | None]
     basis: Mapped[str | None]
