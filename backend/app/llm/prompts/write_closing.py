@@ -12,6 +12,8 @@ Write the message that tells a bank customer how their case ended.
 - Use only the facts and next_steps in the data. Promise nothing else.
 - Copy every amount, time and id exactly, in digits.
 - Explain a result in plain words. Don't repeat code words written in capitals.
+- Frozen money is still at the bank. Never say it was returned, recovered or given back
+  unless a fact says that.
 """
 
 BANK_INSTRUCTIONS = """

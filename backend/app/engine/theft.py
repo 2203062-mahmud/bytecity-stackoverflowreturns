@@ -36,6 +36,7 @@ from app.engine.clock import CLOSING_WINDOW, RENEW_BEFORE, city_clock
 from app.engine.files import read_attachments
 from app.engine.handlers import Services
 from app.engine.judgement import Judgement, judge_account
+from app.engine.llm_log import bind_case
 from app.engine.privacy import safe_reply
 from app.engine.questions import answer_from_documents
 from app.engine.triage import (
@@ -44,7 +45,7 @@ from app.engine.triage import (
     looks_like_theft,
     reply_language,
 )
-from app.investigate.ledger import trace
+from app.investigate.ledger import merge_holdings, share_remaining, trace
 from app.investigate.signals import AccountFacts
 from app.llm.contract import (
     ClosingInput,
@@ -343,15 +344,19 @@ async def handle_freeze_lapsed(services: Services, event) -> None:
 
 
 async def _investigate(services: Services, case: Case, transfer: dict, at: datetime) -> None:
-    holdings = await _follow(services, case, transfer)
+    bind_case(case.id)
+    transfers = await _stolen_transfers(services, case, transfer)
+    holdings = await _follow_all(services, case, transfers)
+    stolen = sum(item["amount"] for item in transfers)
+    victims = {item["from_account"] for item in transfers}
     async with services.sessions.begin() as session:
         stored = await session.get_one(Case, case.id)
-        stored.amount_stolen = transfer["amount"]
-        stored.transfer_ref = transfer["ref"]
+        stored.amount_stolen = stolen
+        stored.transfer_ref = transfers[0]["ref"]
         stored.state = "INVESTIGATING"
         await session.execute(MoneyFlow.__table__.delete().where(MoneyFlow.case_id == case.id))
         for holding in holdings.values():
-            if holding.account_id == transfer["from_account"]:
+            if holding.account_id in victims:
                 continue
             session.add(
                 MoneyFlow(
@@ -366,6 +371,7 @@ async def _investigate(services: Services, case: Case, transfer: dict, at: datet
                     role="RECEIVER",
                 )
             )
+    await _share_accounts(services, case)
     if not case.asked_how:
         await _ask(services, case, "HOW_IT_HAPPENED")
     await _continue(services, case.id, at)
@@ -380,6 +386,7 @@ async def continue_case(
 async def _continue(
     services: Services, case_id: uuid.UUID, at: datetime, *, closing: bool = False
 ) -> None:
+    bind_case(case_id)
     async with services.sessions() as session:
         case = await session.get_one(Case, case_id)
         if case.state == "CLOSED":
@@ -428,7 +435,7 @@ async def _continue(
     for judging in asyncio.as_completed([_judge(services, case, flow) for flow in at_risk]):
         flow, judgement = await judging
         city_now = clock.now(datetime.now(UTC)) if clock else at
-        await _act_on(services, case, flow, judgement, city_now)
+        await _act_on(services, case, flow, judgement, city_now, closing=closing)
 
     async with services.sessions() as session:
         case = await session.get_one(Case, case_id)
@@ -493,10 +500,19 @@ def account_facts(
 
 
 async def _act_on(
-    services: Services, case: Case, flow: MoneyFlow, judgement: Judgement, city_now: datetime
+    services: Services,
+    case: Case,
+    flow: MoneyFlow,
+    judgement: Judgement,
+    city_now: datetime,
+    *,
+    closing: bool = False,
 ) -> None:
     """Freeze the traced money if the judgement and the bank's rules allow it."""
-    if not judgement.freeze:
+    freeze = judgement.freeze or (
+        closing and judgement.unsure and judgement.verdict is not Verdict.INNOCENT and flow.left > 0
+    )
+    if not freeze:
         if judgement.verdict is Verdict.UNCLEAR:
             await _watch(services, case, flow.account_id)
         await _decide(services, case, flow, judgement)
@@ -641,11 +657,15 @@ async def _refresh_trail(services: Services, case: Case) -> None:
         "to_account": seen.to_account,
         "to_bank": seen.to_bank,
     }
-    holdings = await _follow(services, case, transfer)
+    transfers = await _stolen_transfers(services, case, transfer)
+    holdings = await _follow_all(services, case, transfers)
+    victims = {item["from_account"] for item in transfers}
     async with services.sessions.begin() as session:
+        stored = await session.get_one(Case, case.id)
+        stored.amount_stolen = sum(item["amount"] for item in transfers)
         await session.execute(MoneyFlow.__table__.delete().where(MoneyFlow.case_id == case.id))
         for holding in holdings.values():
-            if holding.account_id == transfer["from_account"]:
+            if holding.account_id in victims:
                 continue
             session.add(
                 MoneyFlow(
@@ -660,6 +680,7 @@ async def _refresh_trail(services: Services, case: Case) -> None:
                     role="RECEIVER",
                 )
             )
+    await _share_accounts(services, case)
 
 
 async def _follow(services: Services, case: Case, transfer: dict) -> dict:
@@ -683,6 +704,53 @@ async def _follow(services: Services, case: Case, transfer: dict) -> dict:
         )
         for account, rows in zip(unread, found, strict=True):
             outgoing[account] = sorted(rows, key=lambda t: t["at"])
+
+
+async def _follow_all(services: Services, case: Case, transfers: list[dict]) -> dict:
+    parts = [await _follow(services, case, transfer) for transfer in transfers]
+    return merge_holdings(parts)
+
+
+async def _stolen_transfers(services: Services, case: Case, primary: dict) -> list[dict]:
+    from app.engine.missing_transfer import _claims_of, stolen_transfers
+
+    claims = await _claims_of(services, case)
+    city_run = await _city_run(services, case.run_id)
+    found = await stolen_transfers(services, case.run_id, city_run, claims, primary)
+    return found or [primary]
+
+
+async def _share_accounts(services: Services, case: Case) -> None:
+    """Give each case only the stolen money that is still on a shared account."""
+    city_run = await _city_run(services, case.run_id)
+    async with services.sessions() as session:
+        accounts = {
+            flow.account_id
+            for flow in await session.scalars(select(MoneyFlow).where(MoneyFlow.case_id == case.id))
+        }
+    for account_id in accounts:
+        async with services.sessions() as session:
+            flows = list(
+                await session.scalars(
+                    select(MoneyFlow).where(
+                        MoneyFlow.run_id == case.run_id, MoneyFlow.account_id == account_id
+                    )
+                )
+            )
+        if len(flows) < 2:
+            continue
+        outgoing = await _account_transfers(services, case.run_id, city_run, account_id)
+        for flow in flows:
+            others = [other for other in flows if other.id != flow.id]
+            left = share_remaining(
+                flow.arrived_at,
+                flow.received,
+                [(other.arrived_at, other.received) for other in others],
+                outgoing,
+            )
+            async with services.sessions.begin() as session:
+                stored = await session.get_one(MoneyFlow, flow.id)
+                stored.left = left
 
 
 async def _open_case(services, event, payload, understanding, transfer) -> Case:
@@ -838,7 +906,7 @@ async def _send_action(services: Services, case: Case, body: dict, priority: Pri
             body=body,
             idempotency_key=key,
             status="PENDING",
-            created_at=datetime.now(UTC),
+            created_at=await _city_stamp(services, case.run_id),
         )
         session.add(action)
         await session.flush()
@@ -892,7 +960,10 @@ async def _close(
         caller_facts = [CALLER_NOTES[outcome]]
         bank_facts = [note, case.summary]
     else:
-        caller_facts = [f"Outcome: {outcome}", f"Frozen: {permanent} Tk"]
+        caller_facts = [
+            f"Outcome: {outcome}",
+            f"Frozen: {permanent} Tk. The money is held at the bank and has not been returned.",
+        ]
         bank_facts = [
             f"Stolen {stolen} Tk.",
             f"Permanently frozen {permanent} Tk.",
@@ -1096,6 +1167,13 @@ async def _account_transfers(services, run_id, city_run, account_id) -> list[dic
 async def _city_run(services, run_id) -> str:
     async with services.sessions() as session:
         return (await session.get_one(Run, run_id)).city_run_id
+
+
+async def _city_stamp(services, run_id) -> datetime:
+    async with services.sessions() as session:
+        run = await session.get_one(Run, run_id)
+    clock = city_clock(run)
+    return clock.now(datetime.now(UTC)) if clock else datetime.now(UTC)
 
 
 async def _covered_amount(services, case_id, account_id) -> int:

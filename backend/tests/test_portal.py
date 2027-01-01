@@ -134,6 +134,47 @@ async def test_another_bank_cannot_open_a_case_by_id(api, database):
         assert hidden.status_code == 404
 
 
+async def test_an_invalid_case_id_is_missing_not_a_crash(api):
+    await api.post(
+        "/api/auth/login",
+        json={"email": "admin@goldenhour.example", "password": "admin-password"},
+    )
+    missing = await api.get("/api/cases/not-a-uuid")
+    assert missing.status_code == 404
+
+
+async def test_a_notice_with_a_date_can_be_saved(api):
+    await api.post(
+        "/api/auth/login",
+        json={"email": "admin@goldenhour.example", "password": "admin-password"},
+    )
+    signup = await api.post(
+        "/api/auth/signup",
+        json={
+            "name": "Neon Officer",
+            "email": "neon-notice@example.com",
+            "password": "long-enough-password",
+            "bank": "NEON",
+        },
+    )
+    await api.post(f"/api/admin/officers/{signup.json()['officer_id']}/approve")
+    await api.post(
+        "/api/auth/login",
+        json={"email": "neon-notice@example.com", "password": "long-enough-password"},
+    )
+    saved = await api.post(
+        "/api/notices",
+        json={
+            "title": "Lobby",
+            "body": "Open until noon",
+            "starts_on": None,
+            "ends_on": "2027-01-08",
+        },
+    )
+    assert saved.status_code == 201
+    assert saved.json()["ends_on"] == "2027-01-08"
+
+
 async def test_a_changing_request_needs_the_same_origin(api):
     refused = await api.post(
         "/api/auth/login",

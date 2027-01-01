@@ -1,7 +1,8 @@
 """Admin and bank-portal reads. Hidden fields are removed here, not in the page."""
 
+import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -17,6 +18,7 @@ from app.db.models import (
     Document,
     Event,
     Freeze,
+    LlmCall,
     MoneyFlow,
     Notice,
     PortalBank,
@@ -44,9 +46,42 @@ def _mask(account: str) -> str:
     return account[:3] + "••" + account[-2:] if len(account) > 5 else "••"
 
 
+def _uuid(value: str, missing: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        raise ApiError(404, "NOT_FOUND", missing) from None
+
+
+def _as_date(value) -> date | None:
+    if not value:
+        return None
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+ACCOUNT_ID = re.compile(r"\b(?:BC|DW|NB|OH|SK)-\d+\b")
+
+
+def _visible(account: str | None, view: str, own: str | None) -> str | None:
+    if not account:
+        return account
+    bank = _bank_of(account)
+    if view == "ADMIN" or (own and bank == own):
+        return account
+    return _mask(account)
+
+
+def _hide_accounts(text: str | None, view: str, own: str | None) -> str | None:
+    if not text:
+        return text
+    return ACCOUNT_ID.sub(lambda match: _visible(match.group(0), view, own) or match.group(0), text)
+
+
 async def _latest_run(session, run_id: str | None) -> Run:
     if run_id:
-        run = await session.get(Run, uuid.UUID(run_id))
+        run = await session.get(Run, _uuid(run_id, "There is no such run."))
     else:
         run = await session.scalar(select(Run).order_by(Run.created_real.desc()).limit(1))
     if run is None:
@@ -62,7 +97,7 @@ def _city_now(run: Run) -> str | None:
 
 
 async def _case_for(session, user: PortalUser, case_id: str) -> tuple[Case, str]:
-    case = await session.get(Case, uuid.UUID(case_id))
+    case = await session.get(Case, _uuid(case_id, "There is no such case."))
     if case is None:
         raise ApiError(404, "NOT_FOUND", "There is no such case.")
     if user.role == "ADMIN":
@@ -186,6 +221,20 @@ async def overview(request: Request, run_id: str | None = None) -> dict:
         run = await _latest_run(session, run_id)
         cases = list(await session.scalars(select(Case).where(Case.run_id == run.id)))
         freezes = list(await session.scalars(select(Freeze).where(Freeze.run_id == run.id)))
+        decisions = list(await session.scalars(select(Decision).where(Decision.run_id == run.id)))
+        flows = list(await session.scalars(select(MoneyFlow).where(MoneyFlow.run_id == run.id)))
+        cost = await _run_cost(session, run.id)
+    unsure_cases = {d.case_id for d in decisions if d.unsure}
+    stolen_cases = [
+        c for c in cases if c.kind == "THEFT" and c.outcome not in {"REJECTED", "DUPLICATE"}
+    ]
+    frozen_on = {}
+    for freeze in freezes:
+        if freeze.status == "ACTIVE" and freeze.kind == "PERMANENT":
+            frozen_on[freeze.account_id] = frozen_on.get(freeze.account_id, 0) + freeze.amount
+    stolen = sum(c.amount_stolen for c in stolen_cases)
+    frozen = sum(f.amount for f in freezes if f.status == "ACTIVE")
+    left = sum(max(flow.left - frozen_on.get(flow.account_id, 0), 0) for flow in flows)
     outcomes = {
         name: 0
         for name in [
@@ -208,16 +257,16 @@ async def overview(request: Request, run_id: str | None = None) -> dict:
         "cases": {
             "open": sum(1 for c in cases if c.state != "CLOSED"),
             "closed": sum(1 for c in cases if c.state == "CLOSED"),
-            "unsure": 0,
+            "unsure": sum(1 for c in cases if c.id in unsure_cases and c.state != "CLOSED"),
         },
         "outcomes": outcomes,
         "money": {
-            "stolen": sum(c.amount_stolen for c in cases),
-            "frozen": sum(f.amount for f in freezes if f.status == "ACTIVE"),
-            "cashed_out": 0,
+            "stolen": stolen,
+            "frozen": frozen,
+            "cashed_out": max(stolen - frozen - left, 0),
         },
         "failures": await _failure_count(request, run.id),
-        "llm_cost_usd": 0,
+        "llm_cost_usd": cost,
         "banks": await _bank_totals(request, run.id, cases, freezes),
     }
 
@@ -239,14 +288,54 @@ async def failures(
 async def costs(request: Request, run_id: str | None = None) -> dict:
     await require_admin(request)
     async with request.app.state.database.sessions() as session:
-        await _latest_run(session, run_id)
+        run = await _latest_run(session, run_id)
+        calls = list(await session.scalars(select(LlmCall).where(LlmCall.run_id == run.id)))
+        cases = {
+            case.id: case
+            for case in await session.scalars(select(Case).where(Case.run_id == run.id))
+        }
+    by_model: dict[str, dict] = {}
+    by_case: dict = {}
+    cases_usd = no_case_usd = shared_usd = 0.0
+    for call in calls:
+        row = by_model.setdefault(
+            call.model,
+            {
+                "model": call.model,
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_usd": 0.0,
+            },
+        )
+        row["calls"] += 1
+        row["input_tokens"] += call.input_tokens
+        row["output_tokens"] += call.output_tokens
+        row["cost_usd"] += call.cost_usd
+        if call.purpose == "compile_document":
+            shared_usd += call.cost_usd
+        elif call.case_id and call.case_id in cases:
+            cases_usd += call.cost_usd
+            item = by_case.setdefault(
+                call.case_id,
+                {
+                    "case_id": str(call.case_id),
+                    "city_case_id": cases[call.case_id].city_case_id,
+                    "calls": 0,
+                    "cost_usd": 0.0,
+                },
+            )
+            item["calls"] += 1
+            item["cost_usd"] += call.cost_usd
+        else:
+            no_case_usd += call.cost_usd
     return {
-        "total_usd": 0,
-        "cases_usd": 0,
-        "no_case_usd": 0,
-        "shared_usd": 0,
-        "by_model": [],
-        "by_case": [],
+        "total_usd": cases_usd + no_case_usd + shared_usd,
+        "cases_usd": cases_usd,
+        "no_case_usd": no_case_usd,
+        "shared_usd": shared_usd,
+        "by_model": list(by_model.values()),
+        "by_case": list(by_case.values()),
     }
 
 
@@ -368,7 +457,7 @@ async def _case_summary(session, case: Case, view: str) -> dict:
         "attention": attention,
         "attention_reason": reason,
         "linked_cases": await _linked_count(session, case),
-        "llm_cost_usd": 0,
+        "llm_cost_usd": await _case_cost(session, case.id),
         "view": view,
     }
 
@@ -433,11 +522,11 @@ async def one_case(case_id: str, request: Request) -> dict:
             "decision_id": str(d.id),
             "at": d.at.isoformat(),
             "type": d.type,
-            "account": d.account_id,
+            "account": _visible(d.account_id, view, own),
             "bank": _bank_of(d.account_id),
             "verdict": d.verdict,
             "confidence": "LOW" if d.unsure else "HIGH",
-            "reason": d.reason,
+            "reason": _hide_accounts(d.reason, view, own),
             "signals": d.signals,
             "innocent_explanation": None,
             "unsure_about": ["The decision is unsure"] if d.unsure else [],
@@ -452,11 +541,15 @@ async def one_case(case_id: str, request: Request) -> dict:
     body["freezes"] = [
         {
             "freeze_id": f.city_freeze_id,
-            "account": f.account_id,
+            "case_id": str(case.id),
+            "account": _visible(f.account_id, view, own),
+            "bank": f.bank or _bank_of(f.account_id),
             "amount": f.amount,
             "kind": f.kind,
             "status": f.status,
             "basis": f.basis,
+            "expires_at": f.expires_at.isoformat() if f.expires_at else None,
+            "needs": ["POLICE_REPORT"] if f.kind == "TEMPORARY" else [],
         }
         for f in freezes
         if view == "ADMIN" or f.bank == own or f.account_id.startswith(_prefix(own) or "")
@@ -517,10 +610,8 @@ async def money_map(case_id: str, request: Request) -> dict:
     cashed_out = max(stolen - frozen - left, 0)
     nodes = [
         {
-            "id": flow.account_id,
-            "label": flow.account_id
-            if view == "ADMIN" or flow.bank == user.bank
-            else _mask(flow.account_id),
+            "id": _visible(flow.account_id, view, user.bank),
+            "label": _visible(flow.account_id, view, user.bank),
             "bank": flow.bank,
             "role": flow.role,
             "stolen_left": flow.left,
@@ -542,8 +633,8 @@ async def money_map(case_id: str, request: Request) -> dict:
     refs = {ref for flow in flows for ref in flow.traces}
     edges = [
         {
-            "from": transfer.from_account,
-            "to": transfer.to_account,
+            "from": _visible(transfer.from_account, view, user.bank),
+            "to": _visible(transfer.to_account, view, user.bank),
             "transfer": transfer.ref,
             "at": transfer.at.isoformat(),
             "amount": transfer.amount,
@@ -623,9 +714,13 @@ async def add_correction(case_id: str, request: Request) -> dict:
     body = await request.json()
     async with request.app.state.database.sessions.begin() as session:
         case, _ = await _case_for(session, user, case_id)
-        decision = await session.get(Decision, uuid.UUID(body["decision_id"]))
+        decision = await session.get(
+            Decision, _uuid(body["decision_id"], "There is no such decision.")
+        )
         if decision is None or decision.case_id != case.id:
             raise ApiError(404, "NOT_FOUND", "There is no such decision.")
+        if decision.account_id and _bank_of(decision.account_id) != user.bank:
+            raise ApiError(403, "FORBIDDEN", "This decision is about another bank's account.")
         row = Correction(
             case_id=case.id,
             decision_id=decision.id,
@@ -670,7 +765,9 @@ async def list_freezes(
                 "freeze_id": freeze.city_freeze_id,
                 "case_id": str(freeze.case_id),
                 "bank": bank,
-                "account": freeze.account_id,
+                "account": freeze.account_id
+                if user.role == "ADMIN" or bank == user.bank
+                else _mask(freeze.account_id),
                 "amount": freeze.amount,
                 "kind": freeze.kind,
                 "status": freeze.status,
@@ -703,8 +800,8 @@ async def add_notice(request: Request) -> dict:
             bank=user.bank,
             title=body["title"],
             body=body["body"],
-            starts_on=body.get("starts_on"),
-            ends_on=body.get("ends_on"),
+            starts_on=_as_date(body.get("starts_on")),
+            ends_on=_as_date(body.get("ends_on")),
             updated_by=user.id,
         )
         session.add(row)
@@ -717,11 +814,14 @@ async def edit_notice(notice_id: str, request: Request) -> dict:
     user = await require_officer(request)
     body = await request.json()
     async with request.app.state.database.sessions.begin() as session:
-        row = await session.get(Notice, uuid.UUID(notice_id))
+        row = await session.get(Notice, _uuid(notice_id, "There is no such notice."))
         if row is None or row.bank != user.bank:
             raise ApiError(404, "NOT_FOUND", "There is no such notice.")
         row.title, row.body = body["title"], body["body"]
+        row.starts_on = _as_date(body.get("starts_on"))
+        row.ends_on = _as_date(body.get("ends_on"))
         row.updated_by = user.id
+        row.updated_real = datetime.now(UTC)
         return _notice(row)
 
 
@@ -729,7 +829,7 @@ async def edit_notice(notice_id: str, request: Request) -> dict:
 async def delete_notice(notice_id: str, request: Request) -> None:
     user = await require_officer(request)
     async with request.app.state.database.sessions.begin() as session:
-        row = await session.get(Notice, uuid.UUID(notice_id))
+        row = await session.get(Notice, _uuid(notice_id, "There is no such notice."))
         if row is None or row.bank != user.bank:
             raise ApiError(404, "NOT_FOUND", "There is no such notice.")
         await session.delete(row)
@@ -851,6 +951,11 @@ async def _failures(request: Request, run_id: str | None, kind: str | None) -> l
                 )
             )
         )
+        llm_failures = list(
+            await session.scalars(
+                select(LlmCall).where(LlmCall.run_id == run.id, LlmCall.failed.is_(True))
+            )
+        )
     items = []
     for event in events:
         items.append(
@@ -866,7 +971,13 @@ async def _failures(request: Request, run_id: str | None, kind: str | None) -> l
             }
         )
     for action in actions:
-        failure_type = "BANK_TIMEOUT" if action.status == "UNKNOWN" else "ACTION_REJECTED"
+        error = (action.result or {}).get("error")
+        if action.status == "UNKNOWN":
+            failure_type = "BANK_TIMEOUT"
+        elif error == "BANK_UNAVAILABLE":
+            failure_type = "BANK_UNAVAILABLE"
+        else:
+            failure_type = "ACTION_REJECTED"
         items.append(
             {
                 "id": str(action.id),
@@ -879,6 +990,19 @@ async def _failures(request: Request, run_id: str | None, kind: str | None) -> l
                 "recovery": None,
             }
         )
+    for call in llm_failures:
+        items.append(
+            {
+                "id": f"llm-{call.id}",
+                "at": call.created_real.isoformat(),
+                "type": "LLM_FAILED",
+                "bank": None,
+                "case_id": str(call.case_id) if call.case_id else None,
+                "summary": f"{call.purpose} failed on {call.model}",
+                "recovered": False,
+                "recovery": None,
+            }
+        )
     if kind:
         items = [item for item in items if item["type"] == kind]
     return items
@@ -886,6 +1010,20 @@ async def _failures(request: Request, run_id: str | None, kind: str | None) -> l
 
 async def _failure_count(request: Request, run_id) -> int:
     return len(await _failures(request, str(run_id), None))
+
+
+async def _run_cost(session, run_id) -> float:
+    total = await session.scalar(
+        select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).where(LlmCall.run_id == run_id)
+    )
+    return float(total or 0)
+
+
+async def _case_cost(session, case_id) -> float:
+    total = await session.scalar(
+        select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).where(LlmCall.case_id == case_id)
+    )
+    return float(total or 0)
 
 
 async def _bank_totals(
@@ -947,13 +1085,17 @@ async def _timeline(session, case: Case, view: str, bank: str | None) -> list[di
             decision.account_id and decision.account_id.startswith(_prefix(bank))
         ):
             continue
-        title = decision.reason if view != "TRAIL_BANK" else "Decision on this bank's account"
+        title = (
+            _hide_accounts(decision.reason, view, bank)
+            if view != "TRAIL_BANK"
+            else "Decision on this bank's account"
+        )
         items.append(
             _step(
                 decision.at,
                 "DECISION",
                 title,
-                {"account": decision.account_id, "basis": decision.basis},
+                {"account": _visible(decision.account_id, view, bank), "basis": decision.basis},
                 result=decision.verdict,
                 decision_id=str(decision.id),
             )
@@ -971,7 +1113,7 @@ async def _timeline(session, case: Case, view: str, bank: str | None) -> list[di
                 action.created_at,
                 "ACTION",
                 action.type,
-                {"action_type": action.type, "account": account},
+                {"action_type": action.type, "account": _visible(account, view, bank)},
                 result=(action.result or {}).get("status"),
                 status=status,
             )

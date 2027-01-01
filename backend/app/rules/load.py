@@ -36,6 +36,18 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
             known = await session.get(Document, (run_id, raw["id"]))
             if known and known.compiled and known.text == text:
                 compiled_before[raw["id"]] = CompiledDocument.model_validate(known.compiled)
+            elif raw["id"] not in compiled_before:
+                earlier = await session.scalar(
+                    select(Document)
+                    .where(
+                        Document.id == raw["id"],
+                        Document.text == text,
+                        Document.compiled.is_not(None),
+                    )
+                    .limit(1)
+                )
+                if earlier and earlier.compiled:
+                    compiled_before[raw["id"]] = CompiledDocument.model_validate(earlier.compiled)
             withdrawn = raw.get("withdrawn_at")
             withdrawn_at = datetime.fromisoformat(withdrawn) if withdrawn else None
             values = {

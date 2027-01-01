@@ -37,7 +37,7 @@ const note = computed(() => {
         <p class="hero" :class="nextLeft.tone">{{ nextLeft.text }}</p>
         <p>
           The {{ taka(next.amount) }} freeze at {{ BANK_NAMES[next.bank] }} ends first, at {{ timeOnly(next.expires_at) }} city time.
-          <template v-if="next.needs.length">Still needed: {{ next.needs.map(humanise).join(', ').toLowerCase() }}.</template>
+          <template v-if="next.needs?.length">Still needed: {{ next.needs.map(humanise).join(', ').toLowerCase() }}.</template>
         </p>
       </div>
       <template #tools>
@@ -70,7 +70,7 @@ const note = computed(() => {
               <td role="cell" class="number amount"><strong>{{ taka(freeze.amount) }}</strong></td>
               <td role="cell" class="account">{{ freeze.account }}<p class="muted">{{ BANK_NAMES[freeze.bank] }}</p></td>
               <td role="cell" class="status"><StatusText :labels="FREEZE_STATUS" :value="freeze.status" /><p class="muted">{{ labelOf(FREEZE_KIND, freeze.kind).text }}</p></td>
-              <td role="cell" class="needs" :class="{ none: !freeze.needs.length }"><span class="on-phone muted">Still needed: </span>{{ freeze.needs.map(humanise).join(', ') || NONE }}</td>
+              <td role="cell" class="needs" :class="{ none: !freeze.needs?.length }"><span class="on-phone muted">Still needed: </span>{{ freeze.needs?.map(humanise).join(', ') || NONE }}</td>
               <td role="cell" class="rule"><RouterLink class="above" :to="documentPath(freeze.basis)">{{ freeze.basis }}</RouterLink><p class="muted">{{ freeze.freeze_id }}</p></td>
               <td role="cell" class="case"><RouterLink class="row-link" :to="casePath(freeze.case_id)">Open case</RouterLink></td>
             </tr>

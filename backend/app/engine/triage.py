@@ -16,7 +16,7 @@ QUESTION = re.compile(
     re.IGNORECASE,
 )
 BANGLISH = re.compile(
-    r"\b(ami|amar|taka|kese|gese|koren|please|bhai|account theke|pathaisi)\b",
+    r"\b(ami|amar|kese|gese|koren|bhai|account theke|pathaisi|hoyeche|hoise|nai)\b",
     re.IGNORECASE,
 )
 

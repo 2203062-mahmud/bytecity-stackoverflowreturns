@@ -10,10 +10,11 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Request, Response
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.errors import ApiError
 from app.db.models import PortalBank, PortalSession, PortalUser
-from app.portal.guard import check_login_rate, cookie_secure
+from app.portal.guard import check_login_rate, cookie_secure, note_failed_login
 
 router = APIRouter()
 hasher = PasswordHasher()
@@ -122,7 +123,10 @@ async def signup(request: Request) -> dict:
             status="PENDING",
         )
         session.add(user)
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError:
+            raise ApiError(409, "CONFLICT", "This email is already used.", "email") from None
         officer_id = str(user.id)
     return {"officer_id": officer_id, "status": "PENDING"}
 
@@ -134,10 +138,12 @@ async def login(request: Request, response: Response) -> dict:
     async with request.app.state.database.sessions.begin() as session:
         user = await session.scalar(select(PortalUser).where(PortalUser.email == body.get("email")))
         if user is None:
+            note_failed_login(request)
             raise ApiError(401, "WRONG_LOGIN", "The email or password is wrong.")
         try:
             hasher.verify(user.password_hash, body.get("password") or "")
         except VerifyMismatchError:
+            note_failed_login(request)
             raise ApiError(401, "WRONG_LOGIN", "The email or password is wrong.") from None
         session_id = secrets.token_hex(24)
         session.add(PortalSession(id=session_id, user_id=user.id))

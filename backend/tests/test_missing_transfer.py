@@ -161,6 +161,13 @@ async def test_a_relative_who_knows_only_a_name_and_an_amount_is_a_duplicate(wor
     assert "30000" not in closing["message_to_caller"]
 
 
+async def test_both_stolen_transfers_are_followed(world):
+    world.city.pay("TX-2", "2027-01-01T23:03", 20000, "DW-1", "DW-3")
+    await world.writes("bhai duibar taka kata gese", "DW-1", ref="TX-1")
+    [case] = await world.cases()
+    assert case.amount_stolen == 50000
+
+
 async def test_money_paid_out_as_cash_is_lost_not_an_error(world):
     world.city.pay("TX-7", "2027-01-01T23:04", 9000, "DW-1", "CASH")
     await world.writes("Someone took my money", "DW-1", ref="TX-7")

@@ -1,12 +1,13 @@
-"""Answers an ordinary question from documents in force, without a model."""
+"""Answers an ordinary question from documents in force and the bank's live notices."""
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import select
 
 from app.db.models import Document, Notice, Run
 from app.engine.clock import city_clock
 from app.engine.handlers import Services
+from app.llm.contract import Language, LLMUnavailableError, QuestionInput, Source, SourceKind
 from app.rules.force import LibraryDocument, in_force
 
 
@@ -26,24 +27,54 @@ async def answer_from_documents(services: Services, run_id, payload: dict, langu
         for d in rows
         if d.issuer in {payload["bank"], "CITY"}
     ]
-    words = {word.lower() for word in payload["text"].split() if len(word) > 3}
+    sources = [
+        Source(
+            id=document.id,
+            kind=SourceKind.BANK_DOCUMENT,
+            title=document.title,
+            text=document.text,
+        )
+        for document in in_force(library, on)
+    ]
+    sources.extend(
+        Source(id=str(notice.id), kind=SourceKind.NOTICE, title=notice.title, text=notice.body)
+        for notice in notices
+        if _notice_applies(notice, on)
+    )
+    asked = QuestionInput(
+        text=payload["text"],
+        language=Language(language) if language in set(Language) else Language.ENGLISH,
+        bank=payload["bank"],
+        asked_at=clock.at if clock else run.starts_at or datetime.combine(on, datetime.min.time()),
+        sources=sources,
+    )
+    try:
+        answer = (await services.llm.answer_question(asked)).output
+        if answer.found and answer.message:
+            return answer.message
+    except (LLMUnavailableError, ValueError):
+        pass
+    return _from_words(payload["text"], language, sources)
+
+
+def _notice_applies(notice: Notice, on: date) -> bool:
+    if notice.starts_on and on < notice.starts_on:
+        return False
+    if notice.ends_on and on > notice.ends_on:
+        return False
+    return True
+
+
+def _from_words(text: str, language: str, sources: list[Source]) -> str:
+    words = {word.lower() for word in text.split() if len(word) > 3}
     best = None
     best_score = 0
-    for document in in_force(library, on):
+    for source in sources:
         score = sum(
-            1 for word in words if word in document.text.lower() or word in document.title.lower()
+            1 for word in words if word in source.text.lower() or word in source.title.lower()
         )
         if score > best_score:
-            best, best_score = document, score
-    for notice in notices:
-        score = sum(
-            1 for word in words if word in notice.title.lower() or word in notice.body.lower()
-        )
-        if score > best_score:
-            best_score = score
-            best = LibraryDocument(
-                str(notice.id), payload["bank"], notice.title, on, None, None, notice.body
-            )
+            best, best_score = source, score
     if best is None or best_score == 0:
         return {
             "BANGLA": "এই প্রশ্নের উত্তর নথিতে পাইনি। আপনার ব্যাংকে যোগাযোগ করুন।",

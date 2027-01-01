@@ -14,6 +14,7 @@ from app.config import Settings, get_settings
 from app.db.session import Database
 from app.engine.dispatcher import Dispatcher
 from app.engine.handlers import Services
+from app.engine.llm_log import RecordingLLM
 from app.llm import create_llm_service
 from app.portal import auth, routes
 from app.portal.auth import ensure_admin
@@ -32,7 +33,7 @@ def create_app(settings: Settings | None = None, city: CityClient | None = None)
             requests_per_second=settings.city_requests_per_second,
             timeout=settings.city_timeout_seconds,
         )
-        llm = create_llm_service(settings)
+        llm = RecordingLLM(create_llm_service(settings), database.sessions)
         dispatcher = Dispatcher(Services(database.sessions, client, llm))
         app.state.settings = settings
         app.state.database = database

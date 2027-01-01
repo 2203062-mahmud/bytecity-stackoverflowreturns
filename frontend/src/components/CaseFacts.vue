@@ -47,7 +47,7 @@ const languageOf = ({ language }: CaseMessage) => ({ BANGLA: 'bn', BANGLISH: 'bn
             <span>{{ labelOf(FREEZE_KIND, freeze.kind).text }}<template v-if="freeze.expires_at">, ends at {{ timeOnly(freeze.expires_at) }}</template></span>
             <TimeLeft :freeze="freeze" :city-now="detail.city_now" />
           </p>
-          <p v-if="freeze.needs.length">Still needed: {{ freeze.needs.map(humanise).join(', ').toLowerCase() }}</p>
+          <p v-if="freeze.needs?.length">Still needed: {{ freeze.needs.map(humanise).join(', ').toLowerCase() }}</p>
           <p class="muted">{{ freeze.freeze_id }}, under rule <RouterLink :to="documentPath(freeze.basis)">{{ freeze.basis }}</RouterLink></p>
         </li>
       </ul>

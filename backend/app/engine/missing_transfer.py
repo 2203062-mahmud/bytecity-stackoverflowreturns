@@ -1,5 +1,6 @@
 """Finds the stolen transfer when a report names none, or names one that doesn't exist."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -25,6 +26,11 @@ from app.llm.contract import AccountRelation
 QUESTIONS = ("TRANSACTION_ID", "AMOUNT_AND_TIME")
 RECENT = timedelta(days=2)
 ROUGHLY = 10  # Minutes. Callers round the time.
+NEARBY = timedelta(hours=2)
+MORE_THAN_ONCE = re.compile(
+    r"\b(twice|two times|duibar|dui bar|দুইবার|both payments|two payments)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -130,6 +136,56 @@ async def _find_transfer(services: Services, run_id, city_run: str, claims: Clai
     ]
     payment = _the_only_one(fitting, claims.times)
     return await _transfer(services, run_id, city_run, payment["ref"]) if payment else None
+
+
+async def stolen_transfers(
+    services: Services, run_id, city_run: str, claims: Claims, primary: dict | None
+) -> list[dict]:
+    """Every stolen transfer this report covers, not only the one named first."""
+    found: list[dict] = []
+    seen: set[str] = set()
+    for ref in claims.transfer_ids:
+        transfer = await _transfer(services, run_id, city_run, ref)
+        if transfer and _could_be_stolen_from(claims, transfer) and transfer["ref"] not in seen:
+            found.append(transfer)
+            seen.add(transfer["ref"])
+    if primary and primary["ref"] not in seen and _could_be_stolen_from(claims, primary):
+        found.append(primary)
+        seen.add(primary["ref"])
+    if not found:
+        return []
+    found_total = sum(transfer["amount"] for transfer in found)
+    claimed = max(claims.amounts) if claims.amounts else 0
+    wants_more = bool(MORE_THAN_ONCE.search(claims.text)) or claimed > found_total
+    if not wants_more or not claims.accounts:
+        return found
+    window_start = min(datetime.fromisoformat(t["at"]) for t in found) - NEARBY
+    window_end = max(datetime.fromisoformat(t["at"]) for t in found) + NEARBY
+    extras: list[dict] = []
+    for account in claims.accounts:
+        for row in await _account_transfers(services, run_id, city_run, account):
+            if row["dir"] != "OUT" or row["ref"] in seen:
+                continue
+            if row.get("other") in {*claims.accounts, "CASH", None}:
+                continue
+            at = datetime.fromisoformat(row["at"])
+            if not window_start <= at <= window_end:
+                continue
+            transfer = await _transfer(services, run_id, city_run, row["ref"])
+            if transfer and _could_be_stolen_from(claims, transfer):
+                extras.append(transfer)
+                seen.add(transfer["ref"])
+    if claimed > found_total:
+        extras.sort(key=lambda transfer: abs(transfer["amount"] - (claimed - found_total)))
+        picked = []
+        still = claimed - found_total
+        for transfer in extras:
+            if still <= 0:
+                break
+            picked.append(transfer)
+            still -= transfer["amount"]
+        extras = picked
+    return [*found, *extras]
 
 
 def _the_only_one(payments: list[dict], times: list[ClockTime]) -> dict | None:

@@ -175,6 +175,17 @@ def _json_object(response: httpx.Response | None) -> Json:
     return body if isinstance(body, dict) else {}
 
 
+def _cost_of(usage: Json) -> float:
+    """The provider's cost when it gives one. Otherwise an estimate from the token counts."""
+    if usage.get("cost"):
+        return float(usage["cost"])
+    incoming = usage.get("prompt_tokens") or usage.get("input_tokens") or 0
+    outgoing = usage.get("completion_tokens") or usage.get("output_tokens") or 0
+    if not incoming and not outgoing:
+        return 0
+    return incoming * 0.15 / 1_000_000 + outgoing * 0.60 / 1_000_000
+
+
 def _record(purpose: str, model: str, body: Json, seconds: float) -> LLMCall:
     """A request that got no answer may still cost something. We can't know, so it counts as 0."""
     usage = body.get("usage") or {}
@@ -183,7 +194,7 @@ def _record(purpose: str, model: str, body: Json, seconds: float) -> LLMCall:
         model=body.get("model") or model,
         input_tokens=usage.get("prompt_tokens") or usage.get("input_tokens") or 0,
         output_tokens=usage.get("completion_tokens") or usage.get("output_tokens") or 0,
-        cost_usd=usage.get("cost") or 0,
+        cost_usd=_cost_of(usage),
         duration_ms=round(seconds * 1000),
     )
 

@@ -1,0 +1,360 @@
+{
+  "problem": "D8",
+  "run_id": "R-35",
+  "spm": 2,
+  "elapsed_s": 131.7,
+  "timed_out": false,
+  "stuck_joining": false,
+  "run": {
+    "run_id": "R-35",
+    "status": "ENDED",
+    "at": "2027-01-02T00:15:00+06:00",
+    "ends_at": "2027-01-02T00:15:00+06:00",
+    "messages": [
+      "MSG-281"
+    ],
+    "cases": [
+      {
+        "case_id": "K-1",
+        "opened_at": "2027-01-01T23:28:25+06:00",
+        "closed_at": "2027-01-02T00:13:55+06:00",
+        "outcome": "RECOVERED",
+        "message_ids": [
+          "MSG-281"
+        ],
+        "action_ids": [
+          "A-1",
+          "A-3",
+          "A-4",
+          "A-5",
+          "A-6",
+          "A-7",
+          "A-8"
+        ],
+        "freeze_ids": []
+      }
+    ]
+  },
+  "inbox_count": 14,
+  "inbox": [
+    {
+      "run_id": "R-35",
+      "n": 1,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T23:10:00+06:00",
+      "bank": "BCB",
+      "name": "Byte City Bank",
+      "token": "z1ltNl7LHpgy7-G0iPsbAjQazAxptHwU"
+    },
+    {
+      "run_id": "R-35",
+      "n": 2,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T23:10:00+06:00",
+      "bank": "NEON",
+      "name": "Neon Bank",
+      "token": "JI4m2aYR2jh6BjISyKKzQtE_Lzc4e891"
+    },
+    {
+      "run_id": "R-35",
+      "n": 3,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T23:10:00+06:00",
+      "bank": "DOEL",
+      "name": "Doel Wallet",
+      "token": "a1nRhDjvb5t-wr29ZxYQj9k9YoUSfcHc"
+    },
+    {
+      "run_id": "R-35",
+      "n": 4,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T23:10:00+06:00",
+      "bank": "OHB",
+      "name": "Old Harbour Bank",
+      "token": "0PRZs3yifhFy9WvVQMIGqMKpXiFKIJCF"
+    },
+    {
+      "run_id": "R-35",
+      "n": 5,
+      "kind": "RUN_STARTED",
+      "at": "2027-01-01T23:10:00+06:00",
+      "starts_at": "2027-01-01T23:10:00+06:00",
+      "ends_at": "2027-01-02T00:15:00+06:00",
+      "seconds_per_minute": 2.0
+    },
+    {
+      "run_id": "R-35",
+      "n": 6,
+      "kind": "MESSAGE",
+      "at": "2027-01-01T23:27:00+06:00",
+      "id": "MSG-281",
+      "bank": "BCB",
+      "customer": {
+        "id": "C-213",
+        "name": "Nazrul Islam",
+        "accounts": [
+          "BC-7702"
+        ]
+      },
+      "text": "bhai duibar taka kata gese! ami kisu kori nai. phone e ekta app namaisilam, tarpor theke emon",
+      "transfer_ref": "TX-2587477",
+      "attachments": []
+    },
+    {
+      "run_id": "R-35",
+      "n": 7,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:30:01+06:00",
+      "action_id": "A-3",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "R-35",
+      "n": 8,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:31:07+06:00",
+      "action_id": "A-4",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "R-35",
+      "n": 9,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:32:14+06:00",
+      "action_id": "A-5",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "R-35",
+      "n": 10,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:33:24+06:00",
+      "action_id": "A-6",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "R-35",
+      "n": 11,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:33:31+06:00",
+      "action_id": "A-1",
+      "result": {
+        "status": "AVAILABLE",
+        "evidence_id": "ST-1",
+        "text": "ekta link theke loan er app namaisi. permission chaise, disi. tar porei taka gese",
+        "attachments": []
+      }
+    },
+    {
+      "run_id": "R-35",
+      "n": 12,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:34:35+06:00",
+      "action_id": "A-7",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "R-35",
+      "n": 13,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:35:47+06:00",
+      "action_id": "A-8",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "ACCEPTED",
+            "freeze_id": "FZ-1",
+            "kind": "PERMANENT"
+          }
+        ]
+      }
+    },
+    {
+      "run_id": "R-35",
+      "n": 14,
+      "kind": "RUN_ENDED",
+      "at": "2027-01-02T00:15:00+06:00"
+    }
+  ],
+  "actions": {
+    "A-1": {
+      "action_id": "A-1",
+      "case_id": "K-1",
+      "type": "ASK_CALLER",
+      "started_at": "2027-01-01T23:28:31+06:00",
+      "ready_at": "2027-01-01T23:33:31+06:00",
+      "result": {
+        "status": "AVAILABLE",
+        "evidence_id": "ST-1",
+        "text": "ekta link theke loan er app namaisi. permission chaise, disi. tar porei taka gese",
+        "attachments": []
+      }
+    },
+    "A-3": {
+      "action_id": "A-3",
+      "case_id": "K-1",
+      "type": "LIST_REQUESTS",
+      "started_at": "2027-01-01T23:29:01+06:00",
+      "ready_at": "2027-01-01T23:30:01+06:00",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    "A-4": {
+      "action_id": "A-4",
+      "case_id": "K-1",
+      "type": "LIST_REQUESTS",
+      "started_at": "2027-01-01T23:30:07+06:00",
+      "ready_at": "2027-01-01T23:31:07+06:00",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    "A-5": {
+      "action_id": "A-5",
+      "case_id": "K-1",
+      "type": "LIST_REQUESTS",
+      "started_at": "2027-01-01T23:31:14+06:00",
+      "ready_at": "2027-01-01T23:32:14+06:00",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    "A-6": {
+      "action_id": "A-6",
+      "case_id": "K-1",
+      "type": "LIST_REQUESTS",
+      "started_at": "2027-01-01T23:32:24+06:00",
+      "ready_at": "2027-01-01T23:33:24+06:00",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    "A-7": {
+      "action_id": "A-7",
+      "case_id": "K-1",
+      "type": "LIST_REQUESTS",
+      "started_at": "2027-01-01T23:33:35+06:00",
+      "ready_at": "2027-01-01T23:34:35+06:00",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "PENDING"
+          }
+        ]
+      }
+    },
+    "A-8": {
+      "action_id": "A-8",
+      "case_id": "K-1",
+      "type": "LIST_REQUESTS",
+      "started_at": "2027-01-01T23:34:47+06:00",
+      "ready_at": "2027-01-01T23:35:47+06:00",
+      "result": {
+        "requests": [
+          {
+            "sent_at": "2027-01-01T23:28:57+06:00",
+            "account_id": "OH-8056",
+            "amount": 25000,
+            "basis": "OH-M05",
+            "status": "ACCEPTED",
+            "freeze_id": "FZ-1",
+            "kind": "PERMANENT"
+          }
+        ]
+      }
+    }
+  },
+  "freezes": {},
+  "documents": []
+}

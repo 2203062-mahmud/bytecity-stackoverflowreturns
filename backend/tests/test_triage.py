@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.engine.triage import looks_like_theft
+from app.engine.triage import looks_like_theft, reply_language
 
 
 @pytest.mark.parametrize(
@@ -18,3 +18,8 @@ def test_a_theft_is_recognised(text):
 )
 def test_other_messages_are_not_thefts(text):
     assert not looks_like_theft(text)
+
+
+def test_english_with_please_or_taka_stays_english():
+    assert reply_language("Please freeze the 5000 taka that was stolen", "ENGLISH") == "ENGLISH"
+    assert reply_language("amar taka churi hoyeche", "ENGLISH") == "BANGLISH"

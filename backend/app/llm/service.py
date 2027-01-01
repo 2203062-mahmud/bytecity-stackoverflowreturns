@@ -42,10 +42,10 @@ from app.llm.prompts.understand_message import understand_message_prompt
 from app.llm.prompts.write_closing import bank_report_prompt, caller_message_prompt
 
 # Time limits for one attempt. One city minute is 9 real seconds.
-LIVE_SECONDS = 10.0
+LIVE_SECONDS = 8.0
 JUDGE_SECONDS = 5.0
-SCAN_SECONDS = 15.0
-DOCUMENT_SECONDS = 30.0
+SCAN_SECONDS = 12.0
+DOCUMENT_SECONDS = 12.0
 
 MAX_SOURCES = 5
 LIKELY = 0.5

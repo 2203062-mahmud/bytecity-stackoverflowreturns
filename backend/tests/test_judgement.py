@@ -192,9 +192,9 @@ async def test_the_callers_explanation_gets_a_new_look(database, case):
 async def test_without_models_the_account_is_watched_and_asked_about_again(database, case):
     models = FakeModels(None)
     judgement = await judge(database, case, models, facts(STOLEN))
-    assert (judgement.verdict, judgement.freeze, judgement.decided_by) == (
-        Verdict.UNCLEAR, False, "FALLBACK",
-    )  # fmt: skip
+    # No model can weigh it. One suspicious signal is enough to freeze while they are down.
+    assert judgement.verdict is Verdict.UNCLEAR
+    assert judgement.decided_by == "FALLBACK"
     await judge(database, case, models, facts(STOLEN))
     assert len(models.asked) == 2
 

@@ -383,3 +383,21 @@ class Timeline(Base):
     title: Mapped[str]
     status: Mapped[str]
     detail: Mapped[dict[str, Any] | None]
+
+
+class LlmCall(Base):
+    """One language-model attempt, kept so the portal can show the cost."""
+
+    __tablename__ = "llm_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id", ondelete="SET NULL"))
+    purpose: Mapped[str]
+    model: Mapped[str]
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    cost_usd: Mapped[float] = mapped_column(default=0)
+    duration_ms: Mapped[int] = mapped_column(default=0)
+    failed: Mapped[bool] = mapped_column(default=False)
+    created_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())

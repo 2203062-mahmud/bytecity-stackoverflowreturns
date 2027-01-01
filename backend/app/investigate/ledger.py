@@ -86,3 +86,62 @@ def trace(
                 queue.append(destination)
         holding.left_here = remaining
     return holdings
+
+
+def merge_holdings(parts: list[dict[str, Holding]]) -> dict[str, Holding]:
+    """Join the trails of several stolen transfers from the same victim."""
+    merged: dict[str, Holding] = {}
+    for holdings in parts:
+        for account, holding in holdings.items():
+            current = merged.get(account)
+            if current is None:
+                merged[account] = Holding(
+                    holding.account_id,
+                    holding.bank,
+                    holding.received,
+                    holding.left_here,
+                    holding.arrived_at,
+                    list(holding.traces),
+                    list(holding.outgoing),
+                )
+                continue
+            current.received += holding.received
+            current.left_here += holding.left_here
+            current.traces.extend(holding.traces)
+            current.outgoing.extend(holding.outgoing)
+            if holding.arrived_at and (
+                current.arrived_at is None or holding.arrived_at < current.arrived_at
+            ):
+                current.arrived_at = holding.arrived_at
+    return merged
+
+
+def share_remaining(
+    arrived_at: datetime,
+    received: int,
+    others: list[tuple[datetime, int]],
+    outgoing: list[dict],
+) -> int:
+    """How much of this case's stolen money is still here when other victims share the account.
+
+    First money in is treated as first money out, across every case on the account.
+    """
+    extra = ((at, index + 1, amount) for index, (at, amount) in enumerate(others))
+    inflows = [(arrived_at, 0, received), *extra]
+    inflows.sort(key=lambda item: (item[0], item[1]))
+    left = {index: amount for _, index, amount in inflows}
+    earliest = inflows[0][0]
+    for transfer in outgoing:
+        if transfer.get("dir") != "OUT":
+            continue
+        at = datetime.fromisoformat(transfer["at"])
+        if at < earliest:
+            continue
+        remaining = transfer["amount"]
+        for _, index, _ in inflows:
+            if remaining <= 0:
+                break
+            taken = min(left[index], remaining)
+            left[index] -= taken
+            remaining -= taken
+    return left[0]

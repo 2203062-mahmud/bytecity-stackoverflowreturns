@@ -40,7 +40,7 @@ const left = computed(() => (urgent.value ? timeLeft(urgent.value, props.detail.
         <p class="left">{{ left.text }}</p>
         <p>
           {{ taka(urgent.amount) }} freeze at {{ BANK_NAMES[urgent.bank] }} ends at {{ timeOnly(urgent.expires_at) }}.
-          <template v-if="urgent.needs.length">Still needed: {{ urgent.needs.map(humanise).join(', ').toLowerCase() }}.</template>
+          <template v-if="urgent.needs?.length">Still needed: {{ urgent.needs.map(humanise).join(', ').toLowerCase() }}.</template>
         </p>
       </div>
       <MoneyLine v-if="hasMoney && totals?.stolen" class="line" :parts="partsOfTotals(totals)" />
