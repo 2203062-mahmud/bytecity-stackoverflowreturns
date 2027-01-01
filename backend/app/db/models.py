@@ -17,7 +17,9 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -114,6 +116,7 @@ class Document(Base):
     format: Mapped[str]
     text: Mapped[str]
     compiled: Mapped[dict[str, Any] | None]
+    compiled_by_model: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class RulePolicyRow(Base):
@@ -169,12 +172,12 @@ class Case(Base):
     language: Mapped[str]
     summary: Mapped[str]
     transfer_ref: Mapped[str | None]
+    # Other transfers of the same theft, when the money was taken in parts.
+    more_transfers: Mapped[list[Any]] = mapped_column(default=list, server_default=text("'[]'"))
     amount_stolen: Mapped[int] = mapped_column(default=0)
     amount_frozen: Mapped[int] = mapped_column(default=0)
     statement_id: Mapped[str | None]
     police_report_id: Mapped[str | None]
-    asked_how: Mapped[bool] = mapped_column(default=False)
-    asked_police: Mapped[bool] = mapped_column(default=False)
     opened_at: Mapped[datetime]
     closed_at: Mapped[datetime | None]
     message_to_caller: Mapped[str | None]
@@ -241,9 +244,9 @@ class MoneyFlow(Base):
     left: Mapped[int]
     arrived_at: Mapped[datetime]
     traces: Mapped[list[Any]]
+    # The stolen money that left: ref, at, amount, stolen_part, to_account and to_bank.
+    sent_on: Mapped[list[Any]] = mapped_column(default=list, server_default=text("'[]'"))
     role: Mapped[str]
-    # The transfers that took stolen money on from here, each with its stolen part.
-    sent_on: Mapped[list[Any]] = mapped_column(default=list)
 
 
 class Action(Base):
@@ -261,8 +264,10 @@ class Action(Base):
     idempotency_key: Mapped[str]
     status: Mapped[str]
     result: Mapped[dict[str, Any] | None]
-    recovery: Mapped[str | None]  # How we found out, after an answer was lost.
     created_at: Mapped[datetime]
+    finished_at: Mapped[datetime | None]
+    problem: Mapped[str | None]  # Why the first attempt failed, even if a later one worked.
+    recovery: Mapped[str | None]  # How we found out, after an answer was lost.
 
 
 class Freeze(Base):
@@ -293,7 +298,6 @@ class Decision(Base):
     type: Mapped[str]
     verdict: Mapped[str]
     reason: Mapped[str]
-    innocent_explanation: Mapped[str | None]
     account_id: Mapped[str | None]
     amount: Mapped[int | None]
     basis: Mapped[str | None]
@@ -301,28 +305,11 @@ class Decision(Base):
     signals: Mapped[list[Any]]
     unsure: Mapped[bool] = mapped_column(default=False)
     decided_by: Mapped[str]
-    corrections_used: Mapped[list[Any]] = mapped_column(default=list)
-
-
-class LLMCallRow(Base):
-    """One request to a model. Without a case, it read a bank document or a simple question."""
-
-    __tablename__ = "llm_calls"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
-    case_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("cases.id", ondelete="SET NULL"), index=True
-    )
-    message_id: Mapped[str | None]
-    purpose: Mapped[str]
-    model: Mapped[str]
-    input_tokens: Mapped[int]
-    output_tokens: Mapped[int]
-    cost_usd: Mapped[float]
-    duration_ms: Mapped[int]
-    failed: Mapped[bool] = mapped_column(default=False)
-    created_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+    # Ids of the officer corrections that this decision took into account.
+    corrections_used: Mapped[list[Any]] = mapped_column(default=list, server_default=text("'[]'"))
+    # What the models weighed before they decided, and what they still didn't know.
+    innocent_explanation: Mapped[str | None]
+    unsure_about: Mapped[list[Any]] = mapped_column(default=list, server_default=text("'[]'"))
 
 
 class PortalUser(Base):
@@ -396,6 +383,27 @@ class SeenFile(Base):
     transfers: Mapped[list[Any]]
     accounts: Mapped[list[Any]]
     matches_records: Mapped[bool] = mapped_column(default=False)
+
+
+class LLMCallRow(Base):
+    """One request to a language model, and what it cost. No case means it served the whole run."""
+
+    __tablename__ = "llm_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("cases.id", ondelete="SET NULL"), index=True
+    )
+    message_id: Mapped[str | None]
+    purpose: Mapped[str]
+    model: Mapped[str]
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    cost_usd: Mapped[float]
+    duration_ms: Mapped[int]
+    failed: Mapped[bool] = mapped_column(default=False)
+    created_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
 
 
 class Timeline(Base):

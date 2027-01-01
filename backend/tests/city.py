@@ -56,6 +56,8 @@ class City:
         raise CityError(404, "TRANSFER_NOT_FOUND", "…")
 
     async def account(self, run: str, account: str) -> dict:
+        if account not in self.accounts:
+            raise CityError(404, "ACCOUNT_NOT_FOUND", "…")
         return self.accounts[account]
 
     async def account_transfers(self, run: str, account: str) -> list[dict]:

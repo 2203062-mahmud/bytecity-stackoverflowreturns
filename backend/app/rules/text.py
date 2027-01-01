@@ -12,4 +12,9 @@ def pdf_text(content: bytes) -> str:
         pages = [page.extract_text() or "" for page in reader.pages]
     except (PdfReadError, ValueError, OSError):
         return ""
-    return "\n".join(pages).strip()
+    return without_nul("\n".join(pages)).strip()
+
+
+def without_nul(text: str) -> str:
+    """PostgreSQL can't store this character, and some PDFs and messages contain it."""
+    return text.replace("\x00", "")

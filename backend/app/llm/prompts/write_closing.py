@@ -7,13 +7,14 @@ CALLER_INSTRUCTIONS = """
 Write the message that tells a bank customer how their case ended.
 
 - Write in the given language: BANGLA is Bangla in Bangla letters, BANGLISH is Bangla in Latin
-  letters, ENGLISH is English.
+  letters, as in "Apnar taka ekhon block kora ache", with no Bangla letter at all. ENGLISH is
+  English.
 - Use 2 to 4 short, calm and kind sentences. No lists, no greeting by name.
 - Use only the facts and next_steps in the data. Promise nothing else.
+- Blocked money is not returned money. Never say that money was returned, recovered, refunded or
+  saved: say that it is blocked and can't be moved.
 - Copy every amount, time and id exactly, in digits.
 - Explain a result in plain words. Don't repeat code words written in capitals.
-- Frozen money is still at the bank. Never say it was returned, recovered or given back
-  unless a fact says that.
 """
 
 BANK_INSTRUCTIONS = """

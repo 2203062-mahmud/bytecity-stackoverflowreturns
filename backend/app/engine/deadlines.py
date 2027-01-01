@@ -3,13 +3,14 @@
 import asyncio
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
 from app.db.models import Case, Freeze, Run, RunStatus
 from app.engine.clock import CLOSING_WINDOW, RENEW_BEFORE, city_clock
 from app.engine.handlers import Services
+from app.engine.recover import take_late_answers
 from app.engine.theft import continue_case
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,8 @@ async def work_on_due_cases(services: Services, run_id: uuid.UUID) -> None:
     closing = city_now >= run.ends_at - CLOSING_WINDOW
     if closing:
         case_ids = await _open_cases(services, run_id)
+        if case_ids:  # An answer can wait in a long row of events. The outcome must count it.
+            await take_late_answers(services, run_id, timedelta())
     else:
         freezes = await _temporary_freezes(services, run_id)
         case_ids = {f.case_id for f in freezes if city_now >= f.expires_at - RENEW_BEFORE}

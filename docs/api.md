@@ -95,7 +95,7 @@ The same shape as Byte City's, so there is only one to learn.
 | 403 | `FORBIDDEN` | Wrong role |
 | 404 | `NOT_FOUND` | Doesn't exist, **or this bank may not know it exists** |
 | 409 | `CONFLICT` | For example, the email is already used |
-| 429 | `SLOW_DOWN` | Too many login attempts |
+| 429 | `SLOW_DOWN` | Too many wrong login attempts |
 | 500 | `SERVER_ERROR` | Our fault. The details are only in our logs |
 
 ## 3. Event API
@@ -358,6 +358,7 @@ The same list is on the case itself, so a reload still shows it. A trail bank se
 ```
 
 `POST` returns `201`, `PUT` returns `200`, `DELETE` returns `204`. The returned notice also has `notice_id`, `bank`, `updated_by` and `updated_at_real`.
+`updated_by` is the officer's name. `GET` is paged like the other lists.
 
 - The bank comes from the session. It is never accepted from the request.
 - The AI reads notices fresh for every answer, so a change applies immediately.

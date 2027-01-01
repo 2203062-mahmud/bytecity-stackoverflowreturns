@@ -1,6 +1,5 @@
 """Finds the stolen transfer when a report names none, or names one that doesn't exist."""
 
-import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -11,26 +10,21 @@ from app.db.models import Case, CaseMessage, SeenFile
 from app.engine.action_log import actions_of, answer_status, is_open
 from app.engine.claims import ClockTime, amounts, clock_times, transfer_ids
 from app.engine.clock import CITY_TIME
+from app.engine.closing import close_case
 from app.engine.handlers import Services
-from app.engine.theft import (
-    _account_transfers,
-    _city_run,
-    _close,
-    _investigate,
-    _send_action,
-    _transfer,
-    continue_case,
-)
+from app.engine.lookups import city_run_of, look_up_account, look_up_transfer, look_up_transfers
+from app.engine.sending import send_action
+from app.engine.theft import continue_case, investigate
 from app.llm.contract import AccountRelation
 
-QUESTIONS = ("TRANSACTION_ID", "AMOUNT_AND_TIME")
+# Who received the money tells equal payments apart, and confirms a theft taken in parts.
+QUESTIONS = ("TRANSACTION_ID", "AMOUNT_AND_TIME", "RECIPIENT")
 RECENT = timedelta(days=2)
 ROUGHLY = 10  # Minutes. Callers round the time.
-NEARBY = timedelta(hours=2)
-MORE_THAN_ONCE = re.compile(
-    r"\b(twice|two times|duibar|dui bar|দুইবার|both payments|two payments)\b",
-    re.IGNORECASE,
-)
+# A thief who empties an account in parts does it within minutes, and pays accounts that are new
+# to the victim. Smaller payments are shopping.
+SAME_THEFT = timedelta(minutes=15)
+SMALLEST_PART = 1000
 
 
 @dataclass(frozen=True)
@@ -45,6 +39,7 @@ class Claims:
     accounts: list[str]
     bank: str
     reported_at: datetime
+    recipient: str = ""  # The caller's answer about who received the money
 
 
 async def transfer_from_message(
@@ -67,20 +62,45 @@ async def transfer_from_message(
 
 async def identify_theft(services: Services, case: Case, at: datetime, *, closing: bool) -> None:
     """Investigate once we know the transfer. Until then ask, and finally give up."""
+    from app.engine.potential_theft import confirmed_parts, flag, potential_theft
+
     claims = await _claims_of(services, case)
-    city_run = await _city_run(services, case.run_id)
+    city_run = await city_run_of(services, case.run_id)
     transfer = await _find_transfer(services, case.run_id, city_run, claims)
     if await _already_handled(services, case, claims, transfer):
-        await _close(services, case, [], [], at, outcome="DUPLICATE")
+        await close_case(services, case, at, outcome="DUPLICATE")
         return
+    parts: list[dict] | None = None
+    potential = [] if transfer else await potential_theft(services, case, claims)
+    confirmed = await confirmed_parts(services, case, potential, claims.recipient)
+    if confirmed:
+        transfer = await look_up_transfer(services, case.run_id, city_run, confirmed[0]["ref"])
+        parts = confirmed[1:]
+        for part in parts:  # Keep the bank's own record, as we do for the first transfer.
+            await look_up_transfer(services, case.run_id, city_run, part["ref"])
     if transfer is not None:
-        await _investigate(services, case, transfer, at)
+        await investigate(services, case, transfer, at, parts)
         if closing:
             await continue_case(services, case.id, at, closing=True)
         return
+    if potential:
+        await flag(services, case, potential[0])
     if closing or not (await _ask_open_questions(services, case) or claims.for_someone_else):
-        note = "The bank's records show no transfer that fits the report."
-        await _close(services, case, [], [], at, note=note)
+        await close_case(services, case, at, note=await _why_not_found(services, case, potential))
+
+
+async def _why_not_found(services: Services, case: Case, potential: list[list[dict]]) -> str:
+    """Say honestly whether the records disagree, or the caller never told us enough."""
+    from app.engine.potential_theft import describe
+
+    if potential:
+        return (
+            f"{describe(potential[0])} together fit the amount the caller named, but the caller "
+            "did not confirm who received the money, so nothing was frozen."
+        )
+    if await _waiting_for_answers(services, case):
+        return "The caller had not answered our questions in time, so the transfer was not found."
+    return "The bank's records show no transfer that fits the report."
 
 
 async def _claims_of(services: Services, case: Case) -> Claims:
@@ -90,12 +110,15 @@ async def _claims_of(services: Services, case: Case) -> Claims:
         )
         files = list(await session.scalars(select(SeenFile).where(SeenFile.case_id == case.id)))
     answers = [
-        action.result.get("text") or ""
+        action
         for action in await actions_of(services, case.id, "ASK_CALLER")
         if answer_status(action) == "AVAILABLE" and action.body["info"] in QUESTIONS
     ]
+    # Account ids and phone numbers about the receiver are not amounts.
+    recipient = [a.result.get("text") or "" for a in answers if a.body["info"] == "RECIPIENT"]
+    said = [a.result.get("text") or "" for a in answers if a.body["info"] != "RECIPIENT"]
     readings = [message.understanding or {} for message in messages]
-    text = "\n".join([*(message.text for message in messages), *answers])
+    text = "\n".join([*(message.text for message in messages), *said])
     ids = [message.transfer_ref for message in messages if message.transfer_ref]
     ids += transfer_ids(text)
     claimed_amounts = amounts(text)
@@ -118,12 +141,13 @@ async def _claims_of(services: Services, case: Case) -> Claims:
         accounts=case.customer_accounts,
         bank=case.caller_bank,
         reported_at=case.opened_at,
+        recipient="\n".join(recipient),
     )
 
 
 async def _find_transfer(services: Services, run_id, city_run: str, claims: Claims) -> dict | None:
     for ref in claims.transfer_ids:
-        transfer = await _transfer(services, run_id, city_run, ref)
+        transfer = await look_up_transfer(services, run_id, city_run, ref)
         if transfer and _could_be_stolen_from(claims, transfer):
             return transfer
     if claims.for_someone_else or not claims.amounts:
@@ -131,61 +155,64 @@ async def _find_transfer(services: Services, run_id, city_run: str, claims: Clai
     fitting = [
         row
         for account in claims.accounts
-        for row in await _account_transfers(services, run_id, city_run, account)
+        for row in await look_up_transfers(services, run_id, city_run, account)
         if _fits(row, claims)
     ]
     payment = _the_only_one(fitting, claims.times)
-    return await _transfer(services, run_id, city_run, payment["ref"]) if payment else None
+    if payment is None and len(fitting) > 1 and claims.recipient:
+        from app.engine.potential_theft import named_by_caller
+
+        named = [
+            row
+            for row in fitting
+            if row.get("other")
+            and await named_by_caller(services, run_id, city_run, row["other"], claims.recipient)
+        ]
+        payment = named[0] if len(named) == 1 else None
+    return await look_up_transfer(services, run_id, city_run, payment["ref"]) if payment else None
 
 
-async def stolen_transfers(
-    services: Services, run_id, city_run: str, claims: Claims, primary: dict | None
-) -> list[dict]:
-    """Every stolen transfer this report covers, not only the one named first."""
-    found: list[dict] = []
-    seen: set[str] = set()
-    for ref in claims.transfer_ids:
-        transfer = await _transfer(services, run_id, city_run, ref)
-        if transfer and _could_be_stolen_from(claims, transfer) and transfer["ref"] not in seen:
-            found.append(transfer)
-            seen.add(transfer["ref"])
-    if primary and primary["ref"] not in seen and _could_be_stolen_from(claims, primary):
-        found.append(primary)
-        seen.add(primary["ref"])
-    if not found:
-        return []
-    found_total = sum(transfer["amount"] for transfer in found)
-    claimed = max(claims.amounts) if claims.amounts else 0
-    wants_more = bool(MORE_THAN_ONCE.search(claims.text)) or claimed > found_total
-    if not wants_more or not claims.accounts:
-        return found
-    window_start = min(datetime.fromisoformat(t["at"]) for t in found) - NEARBY
-    window_end = max(datetime.fromisoformat(t["at"]) for t in found) + NEARBY
-    extras: list[dict] = []
-    for account in claims.accounts:
-        for row in await _account_transfers(services, run_id, city_run, account):
-            if row["dir"] != "OUT" or row["ref"] in seen:
-                continue
-            if row.get("other") in {*claims.accounts, "CASH", None}:
-                continue
-            at = datetime.fromisoformat(row["at"])
-            if not window_start <= at <= window_end:
-                continue
-            transfer = await _transfer(services, run_id, city_run, row["ref"])
-            if transfer and _could_be_stolen_from(claims, transfer):
-                extras.append(transfer)
-                seen.add(transfer["ref"])
-    if claimed > found_total:
-        extras.sort(key=lambda transfer: abs(transfer["amount"] - (claimed - found_total)))
-        picked = []
-        still = claimed - found_total
-        for transfer in extras:
-            if still <= 0:
-                break
-            picked.append(transfer)
-            still -= transfer["amount"]
-        extras = picked
-    return [*found, *extras]
+async def other_parts(services: Services, case: Case, first: dict) -> list[dict]:
+    """The other transfers of the same theft, when the money was taken in parts."""
+    claims = await _claims_of(services, case)
+    city_run = await city_run_of(services, case.run_id)
+    payer = first["from_account"]
+    if payer not in claims.accounts and claims.accounts:
+        return []  # A relative reports it. They may not know about the other transfers.
+    rows = await look_up_transfers(services, case.run_id, city_run, payer)
+    parts = []
+    for row in _could_be_parts(rows, first):
+        receiver = await look_up_account(services, case.run_id, city_run, row["other"])
+        if receiver.get("type") in {"MERCHANT", "BUSINESS"}:
+            continue  # Shopping on the same evening
+        if not await covered_elsewhere(services, case, row["ref"]):
+            parts.append(row)
+    chosen = [row for row in parts if _is_claimed(row, first, parts, claims)]
+    for row in chosen:  # Keep the bank's own record, as we did for the first transfer.
+        await look_up_transfer(services, case.run_id, city_run, row["ref"])
+    return chosen
+
+
+def _could_be_parts(rows: list[dict], first: dict) -> list[dict]:
+    stolen_at = _left_at(first)
+    known = {row.get("other") for row in rows if _left_at(row) < stolen_at - SAME_THEFT}
+    return [
+        row
+        for row in rows
+        if row["dir"] == "OUT"
+        and row["ref"] != first["ref"]
+        and row["amount"] >= SMALLEST_PART
+        and abs(_left_at(row) - stolen_at) <= SAME_THEFT
+        and row.get("other") not in {None, "CASH", *known}
+    ]
+
+
+def _is_claimed(row: dict, first: dict, parts: list[dict], claims: Claims) -> bool:
+    """A caller who names an amount tells us whether there was more than the first transfer."""
+    total = first["amount"] + sum(part["amount"] for part in parts)
+    if row["ref"] in claims.transfer_ids or {row["amount"], total} & claims.amounts:
+        return True
+    return first["amount"] not in claims.amounts
 
 
 def _the_only_one(payments: list[dict], times: list[ClockTime]) -> dict | None:
@@ -242,7 +269,7 @@ async def _already_handled(
 async def covered_elsewhere(services: Services, case: Case, transfer_ref: str) -> bool:
     """Two cases for one theft would freeze the same money twice."""
     others = await _other_thefts(services, case)
-    return any(other.transfer_ref == transfer_ref for other in others)
+    return any(transfer_ref in [other.transfer_ref, *other.more_transfers] for other in others)
 
 
 async def _other_thefts(services: Services, case: Case) -> list[Case]:
@@ -266,8 +293,19 @@ async def _ask_open_questions(services: Services, case: Case) -> bool:
         questions = await actions_of(services, case.id, "ASK_CALLER", info=info)
         if not questions:
             request = {"type": "ASK_CALLER", "info": info}
-            await _send_action(services, case, request, Priority.NORMAL)
+            await send_action(services, case, request, Priority.NORMAL)
             waiting = True
-        elif any(is_open(q) or answer_status(q) == "LATER" for q in questions):
+        elif _may_still_answer(questions):
             waiting = True
     return waiting
+
+
+async def _waiting_for_answers(services: Services, case: Case) -> bool:
+    for info in QUESTIONS:
+        if _may_still_answer(await actions_of(services, case.id, "ASK_CALLER", info=info)):
+            return True
+    return False
+
+
+def _may_still_answer(questions: list) -> bool:
+    return any(is_open(q) or answer_status(q) == "LATER" for q in questions)

@@ -3,6 +3,7 @@
 from sqlalchemy import select
 
 from app.db.models import LLMCallRow
+from app.engine.model_costs import RecordingLLMService, working_on
 from app.llm.contract import Intent, LLMCall, LLMResult, LLMUnavailableError, StoryType
 from app.llm.fallback import FallbackLLMService
 from app.rules.load import load_run_documents
@@ -34,17 +35,20 @@ class PaidModels(FallbackLLMService):
 
 
 async def test_costs_are_kept_and_shared_out(database):
-    world = World(database, PaidModels())
+    world = World(database, RecordingLLMService(PaidModels(), database.sessions))
     await world.start(rule("DW-C11", "FREEZE", ["TRACE"]))
     world.city.documents = [
         {"id": "DW-C11", "issuer": "DOEL", "title": "Fraud circular", "issued": "2026-01-01",
          "effective": "2026-01-01", "body": "When to freeze an account."}
     ]  # fmt: skip
-    await load_run_documents(world.services, world.run_id, "R-1")
+    with working_on(run_id=world.run_id):
+        await load_run_documents(world.services, world.run_id, "R-1")
     world.city.open_account("DW-3")
     world.city.pay("TX-1", "2027-01-01T23:01", 30000, "BC-1", "DW-3")
-    await world.writes("My money was stolen", "BC-1", ref="TX-1")
-    await world.writes("Win a prize", "BC-1")
+    with working_on(run_id=world.run_id, message_id="MSG-1"):
+        await world.writes("My money was stolen", "BC-1", ref="TX-1")
+    with working_on(run_id=world.run_id, message_id="MSG-2"):
+        await world.writes("Win a prize", "BC-1")
 
     [case] = await world.cases()
     async with database.sessions() as session:

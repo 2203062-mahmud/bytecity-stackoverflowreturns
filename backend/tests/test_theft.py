@@ -63,7 +63,7 @@ async def test_only_accounts_that_got_stolen_money_are_looked_up(database):
 
     world.city.account_transfers = account_transfers
     await world.writes("This was stolen", "DW-1", ref="TX-1")
-    assert looked_up == {"DW-2", "DW-3"}
+    assert looked_up == {"DW-1", "DW-2", "DW-3"}  # The victim's own, for other stolen parts
 
 
 class Crash(BaseException):

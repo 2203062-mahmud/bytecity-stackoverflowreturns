@@ -3,8 +3,12 @@
 from datetime import datetime
 
 import pytest
+from sqlalchemy import select
 
+from app.db.models import Timeline
 from app.engine.claims import amounts, clock_times, transfer_ids
+from app.engine.missing_transfer import QUESTIONS
+from app.engine.potential_theft import FLAG
 from app.llm.contract import AccountRelation, Intent, LLMResult, StoryType
 from app.llm.fallback import FallbackLLMService
 from tests.city import World, rule
@@ -49,9 +53,7 @@ async def test_the_claimed_amount_finds_the_transfer_without_asking(world):
 
 async def test_the_callers_answer_is_used(world):
     await world.writes("My money is gone", "DW-1")
-    assert {a["info"] for a in world.city.sent("ASK_CALLER")} == {
-        "TRANSACTION_ID", "AMOUNT_AND_TIME",
-    }  # fmt: skip
+    assert {a["info"] for a in world.city.sent("ASK_CALLER")} == set(QUESTIONS)
     answer = {"status": "AVAILABLE", "evidence_id": "ST-1", "text": "It is TX-1"}
     await world.answers("ASK_CALLER", answer, info="TRANSACTION_ID")
     [case] = await world.cases()
@@ -86,7 +88,7 @@ async def test_an_attached_transfer_of_a_stranger_is_not_believed(world, about):
     world.city.accounts["DW-9"]["sim_changed"] = "2027-01-01T10:00:00+06:00"
     world.city.pay("TX-5", "2027-01-01T23:02", 70000, "DW-3", "DW-9")
     await world.writes("This was stolen from me", "DW-1", ref="TX-5")
-    for info in ("TRANSACTION_ID", "AMOUNT_AND_TIME"):
+    for info in QUESTIONS:
         await world.answers("ASK_CALLER", {"status": "NONE"}, info=info)
     assert world.city.sent("REQUEST_FREEZE") == []
     assert world.city.closed["K-1"]["outcome"] == "REJECTED"
@@ -102,7 +104,7 @@ async def test_a_relative_can_attach_the_victims_transfer(world):
 async def test_someone_elses_transfer_is_not_believed(world):
     world.city.pay("TX-5", "2027-01-01T23:02", 7000, "DW-3", "DW-9")
     await world.writes("TX-5 was stolen from me", "DW-1")
-    for info in ("TRANSACTION_ID", "AMOUNT_AND_TIME"):
+    for info in QUESTIONS:
         await world.answers("ASK_CALLER", {"status": "NONE"}, info=info)
     assert world.city.closed["K-1"]["outcome"] == "REJECTED"
     assert world.city.sent("REQUEST_FREEZE") == []
@@ -161,14 +163,62 @@ async def test_a_relative_who_knows_only_a_name_and_an_amount_is_a_duplicate(wor
     assert "30000" not in closing["message_to_caller"]
 
 
-async def test_both_stolen_transfers_are_followed(world):
-    world.city.pay("TX-2", "2027-01-01T23:03", 20000, "DW-1", "DW-3")
-    await world.writes("bhai duibar taka kata gese", "DW-1", ref="TX-1")
-    [case] = await world.cases()
-    assert case.amount_stolen == 50000
-
-
 async def test_money_paid_out_as_cash_is_lost_not_an_error(world):
     world.city.pay("TX-7", "2027-01-01T23:04", 9000, "DW-1", "CASH")
-    await world.writes("Someone took my money", "DW-1", ref="TX-7")
+    await world.writes("Someone took 9,000 Tk", "DW-1", ref="TX-7")
     assert world.city.closed["K-1"]["outcome"] == "LOST"
+
+
+async def test_payments_that_add_up_are_flagged_and_the_caller_is_asked(world):
+    world.city.pay("TX-7", "2027-01-01T23:05", 20000, "DW-1", "DW-3")
+    await world.writes("50 hajar taka gone!", "DW-1")
+    [case] = await world.cases()
+    assert case.transfer_ref is None
+    assert "RECIPIENT" in {a["info"] for a in world.city.sent("ASK_CALLER")}
+    assert await _notes(world, case) == [
+        "Potential theft: Payments TX-1 (30000 Tk), TX-7 (20000 Tk) add up to the amount the "
+        "caller named. We ask the caller who received the money before we act."
+    ]
+
+
+async def test_a_caller_who_names_a_receiver_confirms_the_parts(world):
+    world.city.pay("TX-7", "2027-01-01T23:05", 20000, "DW-1", "DW-3")
+    await world.writes("50 hajar taka gone!", "DW-1")
+    answer = {"status": "AVAILABLE", "evidence_id": "ST-1", "text": "I sent it to DW-3"}
+    await world.answers("ASK_CALLER", answer, info="RECIPIENT")
+    [case] = await world.cases()
+    assert (case.transfer_ref, case.more_transfers, case.amount_stolen) == ("TX-1", ["TX-7"], 50000)
+
+
+async def test_unconfirmed_parts_are_never_frozen(world):
+    world.city.pay("TX-7", "2027-01-01T23:05", 20000, "DW-1", "DW-3")
+    await world.writes("50 hajar taka gone!", "DW-1")
+    answer = {"status": "AVAILABLE", "evidence_id": "ST-1", "text": "Someone called Karim"}
+    await world.answers("ASK_CALLER", answer, info="RECIPIENT")
+    for info in ("TRANSACTION_ID", "AMOUNT_AND_TIME"):
+        await world.answers("ASK_CALLER", {"status": "NONE"}, info=info)
+    assert world.city.sent("REQUEST_FREEZE") == []
+    assert "did not confirm who received the money" in world.city.closed["K-1"]["report_to_bank"]
+
+
+async def test_the_receivers_name_tells_equal_payments_apart(world):
+    world.city.pay("TX-6", "2027-01-01T23:03", 30000, "DW-1", "DW-3")
+    await world.writes("30 hajar taka gone!", "DW-1")
+    answer = {"status": "AVAILABLE", "evidence_id": "ST-1", "text": "I paid dw-3"}
+    await world.answers("ASK_CALLER", answer, info="RECIPIENT")
+    assert (await world.cases())[0].transfer_ref == "TX-6"
+
+
+async def test_a_caller_who_never_answers_is_not_called_a_liar(world):
+    await world.writes("My money is gone", "DW-1")
+    await minutes_pass(world, 56)
+    report = world.city.closed["K-1"]["report_to_bank"]
+    assert "had not answered our questions in time" in report
+
+
+async def _notes(world, case) -> list[str]:
+    async with world.database.sessions() as session:
+        notes = await session.scalars(
+            select(Timeline.title).where(Timeline.case_id == case.id, Timeline.type == FLAG)
+        )
+        return list(notes)

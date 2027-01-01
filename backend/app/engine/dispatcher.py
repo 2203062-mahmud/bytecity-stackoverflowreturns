@@ -1,4 +1,4 @@
-"""Works through stored events: in order, once each, with one worker per run."""
+"""Works through stored events: once each, and in order within a case, with one worker per run."""
 
 import asyncio
 import logging
@@ -10,8 +10,13 @@ from sqlalchemy import func, select
 from app.city.errors import CityError, OutcomeUnknownError
 from app.db.models import Case, Event, Run, RunStatus
 from app.engine.clock import city_clock
+from app.engine.deadlines import seconds_until_due, work_on_due_cases
 from app.engine.events import store_missed_events
 from app.engine.handlers import HANDLERS, Services, end_run
+from app.engine.lanes import lanes_by_case
+from app.engine.model_costs import working_on
+from app.engine.recover import recover_run
+from app.engine.theft import continue_case
 from app.phones import mask_phones
 
 logger = logging.getLogger(__name__)
@@ -28,6 +33,7 @@ class Dispatcher:
         self._services = services
         self._workers: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._wake: dict[uuid.UUID, asyncio.Event] = {}
+        self._reading: set[asyncio.Task[None]] = set()
 
     async def start(self) -> None:
         """Continue every run that was active when the backend stopped."""
@@ -46,6 +52,9 @@ class Dispatcher:
     def notify(self, run_id: uuid.UUID) -> None:
         """Tell a run's worker that an event was stored."""
         self._start_worker(run_id, catch_up=False)
+        reading = asyncio.create_task(self._services.read_ahead.start(run_id))
+        self._reading.add(reading)  # Without a reference, the task could disappear.
+        reading.add_done_callback(self._reading.discard)
         self._wake[run_id].set()
 
     def _start_worker(self, run_id: uuid.UUID, *, catch_up: bool) -> None:
@@ -56,6 +65,10 @@ class Dispatcher:
         self._workers[run_id] = asyncio.create_task(self._work(run_id, catch_up=catch_up))
 
     async def _work(self, run_id: uuid.UUID, *, catch_up: bool) -> None:
+        with working_on(run_id=run_id):
+            await self._work_until_ended(run_id, catch_up=catch_up)
+
+    async def _work_until_ended(self, run_id: uuid.UUID, *, catch_up: bool) -> None:
         wake = self._wake[run_id]
         resumed = False
         while True:
@@ -66,13 +79,11 @@ class Dispatcher:
                 if not resumed:
                     await self._resume_cases(run_id)
                     resumed = True
-                from app.engine.deadlines import work_on_due_cases
-                from app.engine.recover import recover_run
-
                 await recover_run(self._services, run_id)
                 await work_on_due_cases(self._services, run_id)
                 async with self._services.sessions() as session:
                     if (await session.get_one(Run, run_id)).status == RunStatus.ENDED:
+                        self._services.read_ahead.forget(run_id)
                         return
             except Exception:
                 logger.exception("The worker of run %s failed and will continue", run_id)
@@ -109,12 +120,13 @@ class Dispatcher:
                 await self._catch_up(run_id)
                 continue
             asked_for_gap = False
-            await self._process(event)
+            lanes = await lanes_by_case(self._services.sessions, event)
+            await asyncio.gather(*(self._process_in_order(lane) for lane in lanes))
+            # A freeze that ends soon can't wait until a long row of events is done.
+            await work_on_due_cases(self._services, run_id)
 
     async def _idle_seconds(self, run_id: uuid.UUID) -> float:
         """Sleep no longer than the next deadline allows."""
-        from app.engine.deadlines import seconds_until_due
-
         try:
             due = await seconds_until_due(self._services, run_id)
         except Exception:
@@ -124,8 +136,6 @@ class Dispatcher:
 
     async def _resume_cases(self, run_id: uuid.UUID) -> None:
         """After a restart, continue cases that were waiting on a result."""
-        from app.engine.theft import continue_case
-
         async with self._services.sessions() as session:
             case_ids = (
                 await session.scalars(
@@ -167,6 +177,10 @@ class Dispatcher:
             logger.info("Run %s: recovered %d missed events", run.city_run_id, added)
         return True
 
+    async def _process_in_order(self, events: list[Event]) -> None:
+        for event in events:
+            await self._process(event)
+
     async def _process(self, event: Event) -> None:
         """A failed event is recorded and never blocks the ones after it."""
         await self._correct_clock(event)
@@ -177,7 +191,9 @@ class Dispatcher:
             if handler is None:
                 break
             try:
-                await handler(self._services, event)
+                message_id = event.payload.get("id") if event.kind == "MESSAGE" else None
+                with working_on(message_id=message_id):
+                    await handler(self._services, event)
                 recovery = f"Worked on attempt {attempt}" if problem else None
                 break
             except Exception as error:

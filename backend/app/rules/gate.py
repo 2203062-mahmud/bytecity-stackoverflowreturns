@@ -41,8 +41,6 @@ def plan_freeze(
 ) -> FreezePlan | GateRefusal:
     if amount <= 0 or amount > traced_left:
         return GateRefusal("The amount is above the stolen money still in the account")
-    if already_requested and not any(p.may_split for p in policies):
-        return GateRefusal("A freeze request for this account is already open or done")
     if already_requested and any(p.one_request_per_case for p in policies):
         return GateRefusal("This bank allows one freeze request per account in a case")
     if pending_amount + amount > traced_left:

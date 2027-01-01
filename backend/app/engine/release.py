@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy import select
 
@@ -10,18 +10,13 @@ from app.city.errors import CityError
 from app.city.rate_limit import Priority
 from app.db.models import Action, Case, Decision, Freeze, RulePolicyRow
 from app.engine.action_log import actions_of, answer_status, is_open
+from app.engine.closing import close_case
+from app.engine.freezing import active_freezes
 from app.engine.handlers import Services
-from app.engine.llm_cost import with_cost
-from app.engine.theft import (
-    _account,
-    _account_transfers,
-    _city_run,
-    _close,
-    _open_case,
-    _send_action,
-    account_facts,
-    active_freezes,
-)
+from app.engine.judgement import account_facts
+from app.engine.lookups import city_run_of, city_time, look_up_account, look_up_transfers
+from app.engine.opening import open_case
+from app.engine.sending import send_action
 from app.investigate.release_check import (
     ReleaseDecision,
     earlier_payments,
@@ -43,11 +38,10 @@ logger = logging.getLogger(__name__)
 MAX_RECORDS = 20
 
 
-async def handle_release(services: Services, event, payload, understanding) -> None:
-    opened = await _open_case(services, event, payload, understanding, None)
+async def handle_release(services: Services, event, understanding) -> None:
+    opened = await open_case(services, event, understanding, None, kind="RELEASE_REQUEST")
     async with services.sessions.begin() as session:
         case = await session.get_one(Case, opened.id)
-        case.kind = "RELEASE_REQUEST"
         case.state = "VERIFYING"
     await resume_release(services, case, event.at, closing=False)
 
@@ -83,7 +77,7 @@ async def resume_release(services: Services, case: Case, at: datetime, *, closin
 
 async def _finish(services: Services, case: Case, at: datetime, released: bool, note: str) -> None:
     outcome = "RELEASED" if released else "RELEASE_REFUSED"
-    await _close(services, case, [], [], at, outcome=outcome, note=note)
+    await close_case(services, case, at, outcome=outcome, note=note)
 
 
 def _bank_answers(releases: list[Action]) -> str:
@@ -95,9 +89,9 @@ def _bank_answers(releases: list[Action]) -> str:
 
 
 async def _frozen_accounts(services: Services, case: Case) -> list[dict]:
-    city_run = await _city_run(services, case.run_id)
+    city_run = await city_run_of(services, case.run_id)
     accounts = [
-        await _account(services, case.run_id, city_run, account_id)
+        await look_up_account(services, case.run_id, city_run, account_id)
         for account_id in case.customer_accounts
     ]
     return [account for account in accounts if active_freezes(account)]
@@ -108,7 +102,7 @@ async def _source_of_money(services: Services, case: Case) -> dict | None:
     questions = await actions_of(services, case.id, "ASK_CALLER", info="SOURCE_OF_MONEY")
     if not questions:
         request = {"type": "ASK_CALLER", "info": "SOURCE_OF_MONEY"}
-        await _send_action(services, case, request, Priority.NORMAL)
+        await send_action(services, case, request, Priority.NORMAL)
         return None
     question = questions[-1]
     if is_open(question) or answer_status(question) == "LATER":
@@ -121,8 +115,8 @@ async def _decide_release(
 ) -> ReleaseDecision:
     policies = await policies_for(services, case.run_id, account["bank"])
     rule = next((p for p in policies if p.action == "RELEASE"), None)
-    city_run = await _city_run(services, case.run_id)
-    transfers = await _account_transfers(services, case.run_id, city_run, account["account_id"])
+    city_run = await city_run_of(services, case.run_id)
+    transfers = await look_up_transfers(services, case.run_id, city_run, account["account_id"])
     traces = await _our_traces(services, case.run_id, freeze["freeze_id"])
     payment = find_frozen_payment(freeze["amount"], traces, transfers)
 
@@ -149,7 +143,7 @@ async def _decide_release(
             "reason": f"{rule.basis}: {decision.reason}.",
             "evidence": evidence,
         }
-        await _send_action(services, case, request, Priority.FREEZE)
+        await send_action(services, case, request, Priority.FREEZE)
     return decision
 
 
@@ -190,8 +184,7 @@ async def _compare(
         ],
     )
     try:
-        answer = services.llm.read_caller_answer(question)
-        return (await with_cost(services, answer, run_id=case.run_id, case_id=case.id)).output
+        return (await services.llm.read_caller_answer(question)).output
     except LLMUnavailableError:
         return (await FallbackLLMService().read_caller_answer(question)).output
 
@@ -200,9 +193,9 @@ async def _owner_name(services: Services, case: Case, account_id: str | None) ->
     """People name who paid them, but a transfer shows only an account id."""
     if account_id in {None, "CASH"}:
         return None
-    city_run = await _city_run(services, case.run_id)
+    city_run = await city_run_of(services, case.run_id)
     try:
-        return (await _account(services, case.run_id, city_run, account_id)).get("owner")
+        return (await look_up_account(services, case.run_id, city_run, account_id)).get("owner")
     except CityError as error:
         logger.warning("Could not look up the sender: %s", error)
         return None
@@ -225,7 +218,7 @@ async def _record(
             Decision(
                 run_id=case.run_id,
                 case_id=case.id,
-                at=datetime.now(UTC),
+                at=await city_time(services, case.run_id),
                 type="RELEASE",
                 verdict=Verdict.INNOCENT if decision.release else Verdict.UNCLEAR,
                 reason=f"{result}: {decision.reason}.{explanation}",

@@ -83,18 +83,18 @@ async def test_another_kind_of_account_is_judged_without_it(world, database):
 
 async def test_the_banks_own_officer_settles_a_doubt_about_the_same_account(world, database):
     await steal(world, 1, "DW-3003")
-    assert world.city.sent("REQUEST_FREEZE") == []
-    await correct(world, database, "INVOLVED")
+    assert len(world.city.sent("REQUEST_FREEZE")) == 1  # In doubt, we would rather be early.
+    await correct(world, database, "INNOCENT")
     await steal(world, 2, "DW-3003")
-    assert {request["account_id"] for request in world.city.sent("REQUEST_FREEZE")} == {"DW-3003"}
+    assert len(world.city.sent("REQUEST_FREEZE")) == 1
 
 
 async def test_another_banks_officer_only_informs_the_models(world, database):
     await steal(world, 1, "DW-3003")
-    await correct(world, database, "INVOLVED", officer="BCB")
+    await correct(world, database, "INNOCENT", officer="BCB")
     await steal(world, 2, "DW-3003")
     assert world.services.llm.asked[-1].corrections
-    assert world.city.sent("REQUEST_FREEZE") == []
+    assert len(world.city.sent("REQUEST_FREEZE")) == 2
 
 
 async def test_a_wrong_correction_is_refused(world, database):

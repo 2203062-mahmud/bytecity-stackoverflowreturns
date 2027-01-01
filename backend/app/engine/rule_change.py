@@ -5,14 +5,17 @@ from sqlalchemy import select
 from app.city.rate_limit import Priority
 from app.db.models import Case, Freeze
 from app.engine.action_log import actions_of, approval_for, is_open, refusals_of
+from app.engine.freezing import ask_for_missing
 from app.engine.handlers import Services
-from app.engine.theft import _city_run, _send_action, ask_for_missing, continue_case
+from app.engine.lookups import city_run_of
+from app.engine.sending import send_action
+from app.engine.theft import continue_case
 from app.rules.gate import FreezePlan, GateRefusal, plan_confirmation
 from app.rules.load import load_run_documents, policies_for
 
 
 async def handle_rule_change(services: Services, event) -> None:
-    city_run = await _city_run(services, event.run_id)
+    city_run = await city_run_of(services, event.run_id)
     await load_run_documents(services, event.run_id, city_run)
     async with services.sessions.begin() as session:
         freezes = await session.scalars(
@@ -59,7 +62,7 @@ async def _confirm(services: Services, case: Case, freeze: Freeze) -> None:
         services, case.id, "CONFIRM_FREEZE", freeze_id=freeze.city_freeze_id
     )
     if all(refusal.request != request for refusal in refusals):
-        await _send_action(services, case, request, Priority.FREEZE)
+        await send_action(services, case, request, Priority.FREEZE)
 
 
 async def _plan(

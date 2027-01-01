@@ -139,3 +139,25 @@ async def test_a_circular_replaces_nothing_before_it_is_in_force(database, effec
     await load_run_documents(world.services, world.run_id, "R-1")
     rules = await policies_for(world.services, world.run_id, "DOEL")
     assert {rule.basis for rule in rules} == in_force
+
+
+class Reader(FallbackLLMService):
+    def __init__(self) -> None:
+        self.read = []
+
+    async def compile_document(self, document):
+        self.read.append(document.id)
+        compiled = CompiledDocument(document_id=document.id, policies=[])
+        return LLMResult(output=compiled, calls=[LLMCall.model_construct()])
+
+
+async def test_a_document_is_paid_for_once_and_read_again_when_it_changes(database):
+    world = World(database, Reader())
+    await world.start()
+    world.city.documents = [document("DW-C11", OLD)]
+    for _ in range(2):
+        await load_run_documents(world.services, world.run_id, "R-1")
+    assert world.services.llm.read == ["DW-C11"]
+    world.city.documents = [document("DW-C11", NEW)]
+    await load_run_documents(world.services, world.run_id, "R-1")
+    assert world.services.llm.read == ["DW-C11", "DW-C11"]

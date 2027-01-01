@@ -7,13 +7,13 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import ChannelRuleRow, Document, RulePolicyRow, Run
 from app.engine.clock import city_clock
 from app.engine.handlers import Services
-from app.engine.llm_cost import with_cost
 from app.llm.checks import mentions
-from app.llm.contract import CompiledDocument, DocumentInput, LLMUnavailableError
+from app.llm.contract import CompiledDocument, DocumentInput, LLMService, LLMUnavailableError
 from app.rules.extract import extract_rules
 from app.rules.force import BANKS, LibraryDocument, in_force
 from app.rules.text import pdf_text
@@ -31,24 +31,13 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
     async with services.sessions.begin() as session:
         today = _city_date(await session.get_one(Run, run_id))
         for raw in documents:
+            known = await _read_before(session, raw)
             text = raw.get("body") or ""
             if not text and raw.get("attachment"):
-                text = pdf_text(await services.city.document_file(raw["id"]))
-            known = await session.get(Document, (run_id, raw["id"]))
+                text = known.text if known else ""
+                text = text or pdf_text(await services.city.document_file(raw["id"]))
             if known and known.compiled and known.text == text:
                 compiled_before[raw["id"]] = CompiledDocument.model_validate(known.compiled)
-            elif raw["id"] not in compiled_before:
-                earlier = await session.scalar(
-                    select(Document)
-                    .where(
-                        Document.id == raw["id"],
-                        Document.text == text,
-                        Document.compiled.is_not(None),
-                    )
-                    .limit(1)
-                )
-                if earlier and earlier.compiled:
-                    compiled_before[raw["id"]] = CompiledDocument.model_validate(earlier.compiled)
             withdrawn = raw.get("withdrawn_at")
             withdrawn_at = datetime.fromisoformat(withdrawn) if withdrawn else None
             values = {
@@ -78,7 +67,9 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
                 )
             )
         unread = [document for document in library if document.id not in compiled_before]
-        compiled_by_id = compiled_before | await _compile_all(services, run_id, unread)
+        compiled_now = await _compile_all(services.llm, unread)
+        provisional = {id for id, (_, final) in compiled_now.items() if not final}
+        compiled_by_id = compiled_before | {id: rules for id, (rules, _) in compiled_now.items()}
 
         await session.execute(delete(RulePolicyRow).where(RulePolicyRow.run_id == run_id))
         await session.execute(delete(ChannelRuleRow).where(ChannelRuleRow.run_id == run_id))
@@ -87,6 +78,7 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
             row = await session.get(Document, (run_id, document_id))
             if row:
                 row.compiled = compiled.model_dump(mode="json")
+                row.compiled_by_model = document_id not in provisional
             if compiled.replaces_sections:
                 replaced[document_id] = set(compiled.replaces_sections)
 
@@ -140,6 +132,27 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
     logger.info("Run %s: loaded %d documents", city_run_id, len(documents))
 
 
+async def _read_before(session: AsyncSession, raw: dict) -> Document | None:
+    """The same document from this or an earlier run, if a model has read it. Reading costs money
+    and time. What code read while the models were down is read again.
+    """
+    return await session.scalar(
+        select(Document)
+        .join(Run, Run.id == Document.run_id)
+        .where(
+            Document.id == raw["id"],
+            Document.title == raw["title"],
+            Document.issuer == raw["issuer"],
+            Document.issued == date.fromisoformat(raw["issued"]),
+            Document.effective == date.fromisoformat(raw["effective"]),
+            Document.replaces.is_not_distinct_from(raw.get("replaces")),
+            Document.compiled_by_model.is_(True),
+        )
+        .order_by(Run.created_real.desc())
+        .limit(1)
+    )
+
+
 def _city_date(run: Run) -> date:
     """Read after midnight, a document can have come into force since the run began."""
     clock = city_clock(run)
@@ -156,16 +169,15 @@ def _about_fraud(title: str, text: str) -> bool:
 
 
 async def _compile_all(
-    services: Services, run_id: uuid.UUID, library: list[LibraryDocument]
-) -> dict[str, CompiledDocument]:
+    llm: LLMService, library: list[LibraryDocument]
+) -> dict[str, tuple[CompiledDocument, bool]]:
     """All at the same time, because the run's clock is already ticking."""
-    compiled = await asyncio.gather(*(_compile(services, run_id, document) for document in library))
-    return {result.document_id: result for result in compiled}
+    compiled = await asyncio.gather(*(_compile(llm, document) for document in library))
+    return {rules.document_id: (rules, final) for rules, final in compiled}
 
 
-async def _compile(
-    services: Services, run_id: uuid.UUID, source: LibraryDocument
-) -> CompiledDocument:
+async def _compile(llm: LLMService, source: LibraryDocument) -> tuple[CompiledDocument, bool]:
+    """The rules, and whether they are final. What code read instead of a model is not."""
     document = DocumentInput(
         id=source.id,
         issuer=source.issuer,
@@ -175,14 +187,13 @@ async def _compile(
         text=source.text,
     )
     if not _may_hold_rules(source):
-        return extract_rules(document)
+        return extract_rules(document), bool(source.text)
     try:
-        answer = services.llm.compile_document(document)
-        result = await with_cost(services, answer, run_id=run_id)
+        result = await llm.compile_document(document)
     except LLMUnavailableError:
-        return extract_rules(document)
+        return extract_rules(document), False
     # Without calls no model has read it. With calls, finding no rule is an answer too.
-    return result.output if result.calls else extract_rules(document)
+    return (result.output, True) if result.calls else (extract_rules(document), False)
 
 
 async def policies_for(services: Services, run_id: uuid.UUID, bank: str) -> list[RulePolicyRow]:

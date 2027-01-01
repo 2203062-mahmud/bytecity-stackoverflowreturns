@@ -28,19 +28,20 @@ def check_origin(request: Request) -> None:
 
 
 def check_login_rate(request: Request) -> None:
-    """Only failed attempts count, so a room of judges on one network can still sign in."""
-    host = request.client.host if request.client else "unknown"
-    now = monotonic()
-    attempts = _login_attempts[host]
-    while attempts and now - attempts[0] > LOGIN_WINDOW_SECONDS:
-        attempts.popleft()
-    if len(attempts) >= LOGIN_LIMIT:
+    """Only wrong logins count, because a whole office can share one address."""
+    wrong = _login_attempts[_host(request)]
+    while wrong and monotonic() - wrong[0] > LOGIN_WINDOW_SECONDS:
+        wrong.popleft()
+    if len(wrong) >= LOGIN_LIMIT:
         raise ApiError(429, "SLOW_DOWN", "Too many login attempts. Wait a moment.")
 
 
-def note_failed_login(request: Request) -> None:
-    host = request.client.host if request.client else "unknown"
-    _login_attempts[host].append(monotonic())
+def count_wrong_login(request: Request) -> None:
+    _login_attempts[_host(request)].append(monotonic())
+
+
+def _host(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
 def cookie_secure(request: Request) -> bool:

@@ -4,15 +4,18 @@ import logging
 import re
 import uuid
 
+from sqlalchemy import select
+
 from app.db.models import Case, SeenFile, SeenTransfer
 from app.engine.handlers import Services
-from app.engine.llm_cost import with_cost
-from app.llm.contract import FileInput, FileReading, LLMUnavailableError
+from app.engine.model_costs import working_on
+from app.llm.contract import FileInput, FileKind, LLMUnavailableError
 from app.llm.fallback import FallbackLLMService
-from app.rules.text import pdf_text
+from app.rules.text import pdf_text, without_nul
 
 logger = logging.getLogger(__name__)
 TRANSFER = re.compile(r"\bTX-\d+\b")
+POLICE_REPORT = re.compile(r"police|\bGD\b|general diary|থানা|জিডি|পুলিশ", re.IGNORECASE)
 AMOUNT = re.compile(r"\b(\d{1,3}(?:,\d{3})+|\d{4,})\b")
 
 
@@ -23,10 +26,32 @@ async def read_attachments(
     case_id: uuid.UUID | None,
     attachments: list[dict],
 ) -> list[SeenFile]:
-    saved = []
-    for attachment in attachments:
-        saved.append(await read_one(services, run_id, city_run_id, case_id, attachment))
-    return saved
+    with working_on(case_id=case_id):
+        return [
+            await read_one(services, run_id, city_run_id, case_id, attachment)
+            for attachment in attachments
+        ]
+
+
+async def adopt_police_report(services: Services, case_id: uuid.UUID) -> None:
+    """Use a police report as evidence, whenever it came, if it describes this very theft."""
+    async with services.sessions.begin() as session:
+        case = await session.get_one(Case, case_id)
+        if case.police_report_id or not case.transfer_ref:
+            return
+        files = list(await session.scalars(select(SeenFile).where(SeenFile.case_id == case_id)))
+        for file in files:
+            if not _is_police_report(file):
+                continue
+            if await _matches_records(services, case, file.transfers, file.amounts):
+                file.matches_records = True
+                case.police_report_id = file.id
+                return
+            logger.warning("Police report %s does not match the case records", file.id)
+
+
+def _is_police_report(file: SeenFile) -> bool:
+    return file.kind == FileKind.POLICE_REPORT or bool(POLICE_REPORT.search(file.text))
 
 
 async def read_one(
@@ -43,19 +68,19 @@ async def read_one(
             return existing
     content = await services.city.file(city_run_id, file_id)
     extracted = pdf_text(content) or None
-    name = attachment.get("name") or file_id
-    payload = FileInput(name=name, content=content, extracted_text=extracted)
-    reading = await _read(services, run_id, case_id, payload)
+    reading = await _read(services, attachment.get("name") or file_id, content, extracted)
     extra_transfers, extra_amounts = facts_from_text(reading.text or extracted or "")
     transfers = list(dict.fromkeys([*reading.transfers, *extra_transfers]))
     amounts = list(dict.fromkeys([*reading.amounts, *extra_amounts]))
-    matches = await _matches_records(services, run_id, case_id, transfers, amounts)
+    async with services.sessions() as session:
+        case = await session.get(Case, case_id) if case_id else None
+    matches = bool(case) and await _matches_records(services, case, transfers, amounts)
     row = SeenFile(
         run_id=run_id,
         id=file_id,
         case_id=case_id,
-        name=name,
-        text=reading.text,
+        name=attachment.get("name") or file_id,
+        text=without_nul(reading.text),
         kind=reading.kind,
         amounts=amounts,
         transfers=transfers,
@@ -68,34 +93,25 @@ async def read_one(
     return row
 
 
-async def _read(
-    services: Services, run_id: uuid.UUID, case_id: uuid.UUID | None, payload: FileInput
-) -> FileReading:
+async def _read(services: Services, name: str, content: bytes, extracted: str | None):
+    payload = FileInput(name=name, content=content, extracted_text=extracted)
     try:
-        answer = services.llm.read_file(payload)
-        return (await with_cost(services, answer, run_id=run_id, case_id=case_id)).output
+        return (await services.llm.read_file(payload)).output
     except LLMUnavailableError:
         return (await FallbackLLMService().read_file(payload)).output
 
 
 async def _matches_records(
-    services: Services,
-    run_id: uuid.UUID,
-    case_id: uuid.UUID | None,
-    transfers: list[str],
-    amounts: list[int],
+    services: Services, case: Case, transfers: list[str], amounts: list[int]
 ) -> bool:
-    if case_id is None:
-        return False
+    refs = [ref for ref in [case.transfer_ref, *case.more_transfers] if ref]
     async with services.sessions() as session:
-        case = await session.get(Case, case_id)
-        if case is None or not case.transfer_ref:
-            return False
-        transfer = await session.get(SeenTransfer, (run_id, case.transfer_ref))
-    if transfer is None or (not transfers and not amounts):
+        found = [await session.get(SeenTransfer, (case.run_id, ref)) for ref in refs]
+    stolen = [transfer.amount for transfer in found if transfer]
+    if not stolen or not (transfers or amounts):
         return False
-    transfer_ok = not transfers or case.transfer_ref in transfers
-    amount_ok = not amounts or transfer.amount in amounts
+    transfer_ok = not transfers or bool(set(refs) & set(transfers))
+    amount_ok = not amounts or bool({*stolen, sum(stolen)} & set(amounts))
     return transfer_ok and amount_ok
 
 

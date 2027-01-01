@@ -6,6 +6,7 @@ from app.llm.checks import (
     check_answer,
     check_file_reading,
     check_rules,
+    check_script,
     check_understanding,
     check_written_text,
     combine_claims,
@@ -24,6 +25,7 @@ from app.llm.contract import (
     DocumentInput,
     FileInput,
     FileReading,
+    Language,
     LLMCall,
     LLMResult,
     LLMUnavailableError,
@@ -42,10 +44,10 @@ from app.llm.prompts.understand_message import understand_message_prompt
 from app.llm.prompts.write_closing import bank_report_prompt, caller_message_prompt
 
 # Time limits for one attempt. One city minute is 9 real seconds.
-LIVE_SECONDS = 8.0
+LIVE_SECONDS = 10.0
 JUDGE_SECONDS = 5.0
-SCAN_SECONDS = 12.0
-DOCUMENT_SECONDS = 12.0
+SCAN_SECONDS = 15.0
+DOCUMENT_SECONDS = 30.0
 
 MAX_SOURCES = 5
 LIKELY = 0.5
@@ -110,8 +112,8 @@ class OpenRouterLLMService:
         caller_facts = [*closing.caller_facts, *closing.next_steps]
         all_facts = [closing.outcome, *caller_facts, *closing.bank_facts]
         message, report = await asyncio.gather(
-            self._write(caller_message_prompt(closing), caller_facts),
-            self._write(bank_report_prompt(closing), all_facts),
+            self._write(caller_message_prompt(closing), caller_facts, closing.language),
+            self._write(bank_report_prompt(closing), all_facts, Language.ENGLISH),
         )
         calls = message.calls + report.calls
         if message.output is None or report.output is None:
@@ -121,9 +123,12 @@ class OpenRouterLLMService:
         )
         return LLMResult(output=texts, calls=calls)
 
-    async def _write(self, prompt: Prompt, facts: list[str]) -> Reply[WrittenText]:
+    async def _write(
+        self, prompt: Prompt, facts: list[str], language: Language
+    ) -> Reply[WrittenText]:
         def check(written: WrittenText) -> WrittenText:
             check_written_text(written.text, facts)
+            check_script(written.text, language)
             return written
 
         return await self._gateway.chat(

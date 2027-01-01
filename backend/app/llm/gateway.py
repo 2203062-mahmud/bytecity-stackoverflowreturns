@@ -19,6 +19,10 @@ logger = logging.getLogger(__name__)
 MAX_OUTPUT_TOKENS = 6000
 MAX_WAIT_SECONDS = 2.0
 BAD_KEY_OR_NO_CREDIT = (401, 402)
+# While the provider doesn't answer, every request would wait for its full time limit. So after a
+# few in a row, give up at once for a while. The callers then use their fallback.
+SILENT_BEFORE_PAUSE = 3
+PAUSE_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,8 @@ class ModelGateway:
             timeout=None,  # Each attempt has its own limit for the whole request.
             transport=transport,
         )
+        self._silent = 0  # Requests in a row that got no answer
+        self._paused_until = 0.0
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -104,9 +110,11 @@ class ModelGateway:
         calls: list[LLMCall] = []
         wait = 0.0
         for model in models:
+            if time.monotonic() < self._paused_until:
+                break
             await asyncio.sleep(wait)
             started = time.monotonic()
-            response = await self._post(path, {**request, "model": model}, seconds)
+            response = await self._post(path, _for_model(model, request), seconds)
             body = _json_object(response)
             call = _record(purpose, model, body, time.monotonic() - started)
             calls.append(call)
@@ -124,9 +132,23 @@ class ModelGateway:
         """None means no answer in time, or no connection."""
         try:
             async with asyncio.timeout(seconds):
-                return await self._http.post(path, json=request)
+                response = await self._http.post(path, json=request)
         except (TimeoutError, httpx.TransportError):
+            self._silent += 1
+            if self._silent >= SILENT_BEFORE_PAUSE:
+                self._paused_until = time.monotonic() + PAUSE_SECONDS
+                self._silent = 0
+                logger.warning("The models don't answer. Using the fallback for a while")
             return None
+        self._silent = 0
+        return response
+
+
+def _for_model(model: str, request: Json) -> Json:
+    """DeepSeek's reasoning often took longer than a live call may."""
+    if "reasoning" in request and model.startswith("deepseek/"):
+        request = {**request, "reasoning": {"enabled": False}}
+    return {**request, "model": model}
 
 
 def _messages(prompt: Prompt) -> list[Json]:
@@ -175,17 +197,6 @@ def _json_object(response: httpx.Response | None) -> Json:
     return body if isinstance(body, dict) else {}
 
 
-def _cost_of(usage: Json) -> float:
-    """The provider's cost when it gives one. Otherwise an estimate from the token counts."""
-    if usage.get("cost"):
-        return float(usage["cost"])
-    incoming = usage.get("prompt_tokens") or usage.get("input_tokens") or 0
-    outgoing = usage.get("completion_tokens") or usage.get("output_tokens") or 0
-    if not incoming and not outgoing:
-        return 0
-    return incoming * 0.15 / 1_000_000 + outgoing * 0.60 / 1_000_000
-
-
 def _record(purpose: str, model: str, body: Json, seconds: float) -> LLMCall:
     """A request that got no answer may still cost something. We can't know, so it counts as 0."""
     usage = body.get("usage") or {}
@@ -194,7 +205,7 @@ def _record(purpose: str, model: str, body: Json, seconds: float) -> LLMCall:
         model=body.get("model") or model,
         input_tokens=usage.get("prompt_tokens") or usage.get("input_tokens") or 0,
         output_tokens=usage.get("completion_tokens") or usage.get("output_tokens") or 0,
-        cost_usd=_cost_of(usage),
+        cost_usd=usage.get("cost") or 0,
         duration_ms=round(seconds * 1000),
     )
 

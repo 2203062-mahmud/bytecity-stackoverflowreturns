@@ -9,17 +9,30 @@ from datetime import UTC, datetime
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.errors import ApiError
 from app.db.models import PortalBank, PortalSession, PortalUser
-from app.portal.guard import check_login_rate, cookie_secure, note_failed_login
+from app.portal.guard import check_login_rate, cookie_secure, count_wrong_login
 
 router = APIRouter()
 hasher = PasswordHasher()
 BANKS = {"BCB", "DOEL", "NEON", "OHB", "SKY"}
 COOKIE = "session"
+
+
+class SignUp(BaseModel):
+    name: str
+    email: str
+    password: str
+    bank: str
+
+
+class Login(BaseModel):
+    email: str
+    password: str
 
 
 def _secret(request: Request) -> bytes:
@@ -99,10 +112,10 @@ async def _suspended(request: Request, user: PortalUser) -> bool:
 
 
 @router.post("/api/auth/signup", status_code=201)
-async def signup(request: Request) -> dict:
-    body = await request.json()
-    for field in ("name", "email", "password", "bank"):
-        if not body.get(field):
+async def signup(form: SignUp, request: Request) -> dict:
+    body = form.model_dump()
+    for field in body:
+        if not body[field].strip():
             raise ApiError(400, "MISSING_FIELD", f"The field '{field}' is missing.", field)
     if body["bank"] not in BANKS:
         raise ApiError(400, "INVALID_VALUE", "The field 'bank' must be a known bank id.", "bank")
@@ -125,25 +138,24 @@ async def signup(request: Request) -> dict:
         session.add(user)
         try:
             await session.flush()
-        except IntegrityError:
+        except IntegrityError:  # Someone signed up with it at the same moment.
             raise ApiError(409, "CONFLICT", "This email is already used.", "email") from None
         officer_id = str(user.id)
     return {"officer_id": officer_id, "status": "PENDING"}
 
 
 @router.post("/api/auth/login")
-async def login(request: Request, response: Response) -> dict:
+async def login(form: Login, request: Request, response: Response) -> dict:
     check_login_rate(request)
-    body = await request.json()
     async with request.app.state.database.sessions.begin() as session:
-        user = await session.scalar(select(PortalUser).where(PortalUser.email == body.get("email")))
+        user = await session.scalar(select(PortalUser).where(PortalUser.email == form.email))
         if user is None:
-            note_failed_login(request)
+            count_wrong_login(request)
             raise ApiError(401, "WRONG_LOGIN", "The email or password is wrong.")
         try:
-            hasher.verify(user.password_hash, body.get("password") or "")
+            hasher.verify(user.password_hash, form.password)
         except VerifyMismatchError:
-            note_failed_login(request)
+            count_wrong_login(request)
             raise ApiError(401, "WRONG_LOGIN", "The email or password is wrong.") from None
         session_id = secrets.token_hex(24)
         session.add(PortalSession(id=session_id, user_id=user.id))

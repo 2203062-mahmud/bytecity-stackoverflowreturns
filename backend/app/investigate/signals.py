@@ -23,6 +23,8 @@ class AccountFacts:
     sim_changed: str | None = None
     opened: str | None = None
     other_phones: frozenset[str] = frozenset()
+    # The victim's money went to several new accounts within minutes, and this is one of them.
+    got_one_of_several_parts: bool = False
 
 
 def signals_for(facts: AccountFacts) -> list[Signal]:
@@ -69,6 +71,15 @@ def signals_for(facts: AccountFacts) -> list[Signal]:
                 name="SEVERAL_NEW_SENDERS",
                 direction=SignalDirection.SUSPICIOUS,
                 detail="Several first-time senders paid this account tonight",
+            )
+        )
+
+    if facts.got_one_of_several_parts:
+        found.append(
+            Signal(
+                name="SPLIT_THEFT",
+                direction=SignalDirection.SUSPICIOUS,
+                detail="The caller's money went to several new accounts within minutes",
             )
         )
 

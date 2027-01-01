@@ -9,9 +9,8 @@ from datetime import datetime
 from sqlalchemy import select
 
 from app.db.models import Action, Case, MoneyFlow
-from app.engine.corrections import OfficerCorrection, corrections_like
 from app.engine.handlers import Services
-from app.engine.llm_cost import with_cost
+from app.engine.past_corrections import OfficerCorrection, corrections_like
 from app.investigate.review_input import build_review_input
 from app.investigate.signals import (
     BUSY_BY_NATURE,
@@ -21,7 +20,6 @@ from app.investigate.signals import (
     suspicious_count,
 )
 from app.llm.contract import (
-    AccountReview,
     AccountReviewInput,
     Confidence,
     LLMUnavailableError,
@@ -44,8 +42,9 @@ class Judgement:
     signals: list[Signal]
     decided_by: str = "CODE"
     evidence_ids: list[str] = field(default_factory=list)
-    correction_ids: list[str] = field(default_factory=list)
+    corrections_used: list[str] = field(default_factory=list)
     innocent_explanation: str | None = None
+    unsure_about: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -57,16 +56,39 @@ class Opinion:
     reason: str
     decided_by: str
     evidence_ids: list[str]
-    innocent_explanation: str | None
+    innocent_explanation: str
+    unsure_about: list[str]
 
 
 # The same facts are paid for once. After a restart the models are simply asked again.
 _opinions: dict[tuple, Opinion] = {}
 
 
+def account_facts(
+    account: dict, transfers: list[dict], received: int, arrived_at: datetime
+) -> AccountFacts:
+    return AccountFacts(
+        account_id=account["account_id"],
+        account_type=account.get("type") or "",
+        view=account.get("view") or "FULL",
+        monthly=account.get("monthly") or [],
+        transfers=transfers,
+        stolen_received=received,
+        arrived_at=arrived_at,
+        phone=account.get("phone"),
+        sim_changed=account.get("sim_changed"),
+        opened=account.get("opened"),
+    )
+
+
 async def judge_account(
-    services: Services, case: Case, flow: MoneyFlow, facts: AccountFacts
+    services: Services,
+    case: Case,
+    flow: MoneyFlow,
+    facts: AccountFacts,
+    case_signals: list[Signal] | None = None,
 ) -> Judgement:
+    """`case_signals` describe the whole theft, not this account, so only the models weigh them."""
     signals = signals_for(facts)
     suspicious = suspicious_count(signals)
     innocent = innocent_explanation(signals, facts.account_type)
@@ -78,7 +100,7 @@ async def judge_account(
         clear = Judgement(
             Verdict.INNOCENT, False, False, reason, account.signals, innocent_explanation=innocent
         )
-    elif suspicious >= 2 and innocent is None and not _may_be_ordinary(account):
+    if suspicious >= 2 and innocent is None and not _may_be_ordinary(account):
         names = ", ".join(s.name for s in signals if s.direction == "SUSPICIOUS")
         reason = f"Independent signals: {names}"
         clear = Judgement(
@@ -89,39 +111,44 @@ async def judge_account(
             account.signals,
             innocent_explanation=NO_EXPLANATION,
         )
-
     corrections = await corrections_like(services, case, flow, facts.account_type, account.signals)
     if clear and all(one.verdict is clear.verdict for one in corrections):
         return clear
-    account.corrections = [
-        PastCorrection(id=one.id, verdict=one.verdict, reason=one.reason) for one in corrections
-    ]
+
+    # An officer disagreed with a decision like this one, or the signals leave doubt.
+    signals_seen = [*account.signals, *(case_signals or [])]
+    lessons = [PastCorrection(id=c.id, verdict=c.verdict, reason=c.reason) for c in corrections]
+    account = account.model_copy(update={"corrections": lessons, "signals": signals_seen})
     opinion = await _opinion(services, case, account, tuple(statements))
     decisive = next((one for one in corrections if one.decisive), None)
     if clear and opinion.decided_by == "FALLBACK" and decisive is None:
         return clear  # Without the models, a similar account alone can't overrule the signals.
-    about_to_leave = suspicious >= 1 and innocent is None and _money_moved_on(facts)
+    # Money that waits for certainty is gone: a thief empties an account within minutes. A wrong
+    # freeze can be released, so doubt is enough when something is odd and nothing explains it.
+    nothing_explains_it = suspicious >= 1 and innocent is None
+    may_leave = not _may_be_ordinary(account) or _money_moved_on(facts)
     freeze = opinion.verdict is Verdict.INVOLVED or (
-        opinion.verdict is Verdict.UNCLEAR and _freeze_in_doubt(decisive, about_to_leave)
+        opinion.verdict is Verdict.UNCLEAR
+        and _freeze_in_doubt(decisive, nothing_explains_it and may_leave)
     )
-    reason = f"{opinion.reason} {USED_CORRECTION}" if corrections else opinion.reason
     return Judgement(
         opinion.verdict,
         freeze,
         opinion.unsure,
-        reason,
+        f"{opinion.reason} {USED_CORRECTION}" if corrections else opinion.reason,
         account.signals,
         opinion.decided_by,
         opinion.evidence_ids,
         [one.id for one in corrections],
-        opinion.innocent_explanation or innocent or NO_EXPLANATION,
+        opinion.innocent_explanation,
+        opinion.unsure_about,
     )
 
 
-def _freeze_in_doubt(decisive: OfficerCorrection | None, about_to_leave: bool) -> bool:
+def _freeze_in_doubt(decisive: OfficerCorrection | None, may_be_lost: bool) -> bool:
     """When we can't tell, the bank's own officer knows the account better than we do."""
     if decisive is None or decisive.verdict is Verdict.UNCLEAR:
-        return about_to_leave
+        return may_be_lost
     return decisive.verdict is Verdict.INVOLVED
 
 
@@ -161,31 +188,24 @@ async def _opinion(
 ) -> Opinion:
     """Ask the models, unless they have already weighed these signals and statements."""
     signals = tuple((signal.name, signal.detail) for signal in account.signals)
-    corrections = tuple(one.id for one in account.corrections)
+    corrections = tuple(c.id for c in account.corrections)
     question = (case.id, account.account_id, signals, statement_ids, corrections)
     if question in _opinions:
         return _opinions[question]
     try:
-        answer = services.llm.review_account(account)
-        result = await with_cost(services, answer, run_id=case.run_id, case_id=case.id)
+        result = await services.llm.review_account(account)
     except LLMUnavailableError:
         result = await FallbackLLMService().review_account(account)
     review = result.output
     opinion = Opinion(
         verdict=review.verdict,
         unsure=review.confidence is not Confidence.HIGH,
-        reason=_explain(review),
+        reason=review.reason,
         decided_by="CODE_AND_LLM" if result.calls else "FALLBACK",
         evidence_ids=review.evidence_ids,
-        innocent_explanation=review.innocent_explanation if result.calls else None,
+        innocent_explanation=review.innocent_explanation,
+        unsure_about=review.missing,
     )
     if result.calls:
         _opinions[question] = opinion
     return opinion
-
-
-def _explain(review: AccountReview) -> str:
-    parts = [review.reason]
-    if review.missing:
-        parts.append(f"Still unknown: {'; '.join(review.missing)}")
-    return " ".join(parts)

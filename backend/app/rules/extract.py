@@ -66,6 +66,9 @@ def _freeze_policies(document: DocumentInput, text: str) -> list[RulePolicy]:
     ):
         return []
 
+    if not re.search(r"trac(e|ing)|ট্রেস", part, re.IGNORECASE):
+        return []  # It only mentions freezes. Every real freeze rule asks for a trace.
+
     evidence = [RequiredEvidence.TRACE]
     if re.search(r"account check", part, re.IGNORECASE):
         evidence.append(RequiredEvidence.ACCOUNT_CHECK)

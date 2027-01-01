@@ -7,9 +7,10 @@ from sqlalchemy import select
 
 from app.db.models import Action, Case, Decision, MoneyFlow, Run
 from app.db.session import Database
+from app.engine.freezing import record_decision
 from app.engine.handlers import Services
 from app.engine.judgement import Judgement, judge_account
-from app.engine.theft import _decide, continue_case
+from app.engine.theft import continue_case
 from app.investigate.signals import AccountFacts
 from app.llm.contract import (
     AccountReview,
@@ -137,7 +138,7 @@ async def test_money_from_someone_they_know_is_weighed_by_the_models(database, c
     [
         (Verdict.INVOLVED, Confidence.HIGH, True, False),
         (Verdict.INVOLVED, Confidence.MEDIUM, True, True),
-        (Verdict.UNCLEAR, Confidence.LOW, False, True),
+        (Verdict.UNCLEAR, Confidence.LOW, True, True),
         (Verdict.INNOCENT, Confidence.HIGH, False, False),
     ],
 )
@@ -153,6 +154,13 @@ async def test_money_already_leaving_is_frozen_even_when_unsure(database, case):
     account = facts(STOLEN, A_LITTLE_LEFT)
     judgement = await judge(database, case, FakeModels(Verdict.UNCLEAR, Confidence.LOW), account)
     assert (judgement.verdict, judgement.freeze, judgement.unsure) == (Verdict.UNCLEAR, True, True)
+
+
+async def test_doubt_is_not_enough_when_the_account_knows_the_sender(database, case):
+    earlier = transfer("TX-1", "2026-12-20T15:03", "IN", 4000, "NB-1")
+    models = FakeModels(Verdict.UNCLEAR, Confidence.LOW)
+    judgement = await judge(database, case, models, facts(STOLEN, earlier))
+    assert (judgement.verdict, judgement.freeze) == (Verdict.UNCLEAR, False)
 
 
 async def test_the_models_are_asked_again_only_when_the_facts_change(database, case):
@@ -189,11 +197,11 @@ async def test_the_callers_explanation_gets_a_new_look(database, case):
     assert "4821" not in models.asked[1].model_dump_json()
 
 
-async def test_without_models_the_account_is_watched_and_asked_about_again(database, case):
+async def test_without_models_doubt_is_enough_to_freeze_and_they_are_asked_again(database, case):
     models = FakeModels(None)
     judgement = await judge(database, case, models, facts(STOLEN))
     assert (judgement.verdict, judgement.freeze, judgement.decided_by) == (
-        Verdict.UNCLEAR, False, "FALLBACK",
+        Verdict.UNCLEAR, True, "FALLBACK",
     )  # fmt: skip
     await judge(database, case, models, facts(STOLEN))
     assert len(models.asked) == 2
@@ -204,7 +212,7 @@ async def test_the_same_decision_is_recorded_once(database, case):
     services = Services(database.sessions, None, FakeModels(None))
     for reason in ("Too little", "Too little", "The money is leaving"):
         judgement = Judgement(Verdict.UNCLEAR, False, True, reason, [], evidence_ids=["ST-1"])
-        await _decide(services, case, flow, judgement)
+        await record_decision(services, case, flow, judgement)
     async with database.sessions() as session:
         decisions = (await session.scalars(select(Decision).order_by(Decision.at))).all()
     assert [decision.reason for decision in decisions] == ["Too little", "The money is leaving"]

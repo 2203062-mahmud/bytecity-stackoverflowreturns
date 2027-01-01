@@ -1,49 +1,62 @@
-"""Adds up what the model calls of a run cost."""
+"""What the language models cost: for each case, for plain replies, and for reading documents."""
 
-import uuid
 from collections import defaultdict
 
-from app.db.models import LLMCallRow
+from sqlalchemy import select
 
-# Reading the bank documents serves every case, so it belongs to none of them.
-SHARED = "compile_document"
+from app.db.models import Case, CaseMessage, LLMCallRow, Run
 
 
-def cost_report(calls: list[LLMCallRow], city_case_ids: dict[uuid.UUID, str]) -> dict:
-    by_model: dict[str, list[LLMCallRow]] = defaultdict(list)
-    by_case: dict[uuid.UUID, list[LLMCallRow]] = defaultdict(list)
+async def costs_of_run(session, run: Run) -> dict:
+    calls = list(await session.scalars(select(LLMCallRow).where(LLMCallRow.run_id == run.id)))
+    case_of = await _case_of_each_message(session, run)
+    names = {
+        case.id: case.city_case_id
+        for case in await session.scalars(select(Case).where(Case.run_id == run.id))
+    }
+    by_case, by_model = defaultdict(list), defaultdict(list)
+    no_case, shared = [], []
     for call in calls:
         by_model[call.model].append(call)
-        if call.case_id:
-            by_case[call.case_id].append(call)
-    shared = [call for call in calls if call.purpose == SHARED]
-    replies = [call for call in calls if call.case_id is None and call.purpose != SHARED]
+        case_id = call.case_id or case_of.get(call.message_id)
+        if case_id:
+            by_case[case_id].append(call)
+        elif call.message_id:
+            no_case.append(call)
+        else:
+            shared.append(call)
     return {
-        "total_usd": _cost(calls),
-        "cases_usd": _cost([call for call in calls if call.case_id]),
-        "no_case_usd": _cost(replies),
-        "shared_usd": _cost(shared),
+        "total_usd": _usd(calls),
+        "cases_usd": _usd(call for group in by_case.values() for call in group),
+        "no_case_usd": _usd(no_case),
+        "shared_usd": _usd(shared),
         "by_model": [
             {
                 "model": model,
-                "calls": len(rows),
-                "input_tokens": sum(row.input_tokens for row in rows),
-                "output_tokens": sum(row.output_tokens for row in rows),
-                "cost_usd": _cost(rows),
+                "calls": len(group),
+                "input_tokens": sum(call.input_tokens for call in group),
+                "output_tokens": sum(call.output_tokens for call in group),
+                "cost_usd": _usd(group),
             }
-            for model, rows in by_model.items()
+            for model, group in sorted(by_model.items())
         ],
         "by_case": [
             {
                 "case_id": str(case_id),
-                "city_case_id": city_case_ids[case_id],
-                "calls": len(rows),
-                "cost_usd": _cost(rows),
+                "city_case_id": names[case_id],
+                "calls": len(group),
+                "cost_usd": _usd(group),
             }
-            for case_id, rows in by_case.items()
+            for case_id, group in by_case.items()
         ],
     }
 
 
-def _cost(calls: list[LLMCallRow]) -> float:
+async def _case_of_each_message(session, run: Run) -> dict:
+    """A message is read before its case is opened, so the cost is matched afterwards."""
+    links = await session.scalars(select(CaseMessage).where(CaseMessage.run_id == run.id))
+    return {link.message_id: link.case_id for link in links}
+
+
+def _usd(calls) -> float:
     return round(sum(call.cost_usd for call in calls), 6)

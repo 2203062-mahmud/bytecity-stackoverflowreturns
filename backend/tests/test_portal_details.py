@@ -38,7 +38,7 @@ async def test_a_case_shows_its_freezes_as_the_list_of_freezes_does(world, datab
         await portal.sign_in("DOEL")
         [freeze] = (await portal.read(f"/cases/{case.id}"))["freezes"]
         assert (freeze["case_id"], freeze["bank"]) == (str(case.id), "DOEL")
-        assert freeze["needs"] == ["POLICE_REPORT"]
+        assert freeze["needs"] == []  # Only a bigger freeze needs a police report.
         assert freeze["expires_at"]
         assert (await portal.read("/freezes"))["items"] == [freeze]
 
@@ -125,7 +125,11 @@ async def test_an_answer_uses_a_notice_only_on_its_days(
         session.add(
             Notice(bank="NEON", starts_on=starts_on, ends_on=ends_on, updated_by=officer, **CLOSED)
         )
-    question = {"bank": "NEON", "text": "When do branches close on Thursday?"}
+    question = {
+        "bank": "NEON",
+        "text": "When do branches close on Thursday?",
+        "at": NOW.isoformat(),
+    }
     answer = await answer_from_documents(world.services, world.run_id, question, "ENGLISH")
     assert ("close early" in answer) is is_used
 
@@ -178,16 +182,15 @@ async def test_a_refused_request_is_solved_once_the_same_request_works(world, da
     fail_first(world, "ASK_CALLER", CityError(503, "BANK_UNAVAILABLE", "Try again later"))
     await world.writes("My money was stolen", "BC-1001", ref="TX-1")
     [failure], _ = await failures_and_banks(database)
-    assert (failure["type"], failure["recovered"]) == ("ACTION_REJECTED", False)
+    assert (failure["type"], failure["recovered"]) == ("BANK_UNAVAILABLE", False)
 
-    from app.city.rate_limit import Priority
-    from app.engine.theft import _send_action
-
-    [case] = await world.cases()
-    await _send_action(world.services, case, world.city.sent("ASK_CALLER")[0], Priority.NORMAL)
+    await recover_run(world.services, world.run_id)
     await world.answers("ASK_CALLER", {"status": "AVAILABLE", "text": "…", "evidence_id": "ST-1"})
     [failure], _ = await failures_and_banks(database)
-    assert (failure["recovered"], failure["recovery"]) == (True, "A later request worked")
+    assert (failure["recovered"], failure["recovery"]) == (
+        True,
+        "Sent again until the bank took it",
+    )
 
 
 @pytest.mark.parametrize("bad_attempts", [1, 3])

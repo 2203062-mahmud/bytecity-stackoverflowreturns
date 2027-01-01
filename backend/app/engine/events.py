@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Event, Run, RunStatus
 from app.db.session import Sessions
+from app.rules.text import without_nul
 
 
 class IncomingEvent(BaseModel):
@@ -25,6 +26,7 @@ async def store_event(
     sessions: Sessions, event: IncomingEvent, payload: dict[str, Any]
 ) -> uuid.UUID:
     """Save an event from the event API and return our id for its run."""
+    payload = _storable(payload)
     async with sessions.begin() as session:
         await _lock_city_run(session, event.run_id)
         run = await _latest_run(session, event.run_id)
@@ -44,6 +46,15 @@ async def store_event(
         return run.id
 
 
+def _storable(value: Any) -> Any:
+    """PostgreSQL can't store the character NUL, and a caller's text can contain it."""
+    if isinstance(value, str):
+        return without_nul(value)
+    if isinstance(value, dict):
+        return {name: _storable(item) for name, item in value.items()}
+    return [_storable(item) for item in value] if isinstance(value, list) else value
+
+
 async def store_missed_events(
     sessions: Sessions, run_id: uuid.UUID, payloads: list[dict[str, Any]]
 ) -> int:
@@ -52,7 +63,7 @@ async def store_missed_events(
     async with sessions.begin() as session:
         run = await session.get_one(Run, run_id)
         await _lock_city_run(session, run.city_run_id)
-        for payload in payloads:
+        for payload in map(_storable, payloads):
             event = IncomingEvent.model_validate(payload)
             if await _stored_event(session, run_id, event.n) is None:
                 session.add(_new_event(run_id, event, payload))

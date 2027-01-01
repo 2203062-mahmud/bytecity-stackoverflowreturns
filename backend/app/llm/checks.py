@@ -91,11 +91,18 @@ def check_written_text(text: str, facts: list[str]) -> None:
         raise ValueError("The text has an id or a number that isn't in the facts")
 
 
+def check_script(text: str, language: Language) -> None:
+    """Refuse Bangla letters for someone who wrote in Latin letters, and the other way round."""
+    if bool(BANGLA_LETTER.search(text)) != (language is Language.BANGLA):
+        raise ValueError(f"The text is not in {language}")
+
+
 def check_answer(answer: Answer, question: QuestionInput) -> Answer:
     known = {source.id for source in question.sources}
     source_ids = _known(answer.source_ids, known)
     if answer.found and not source_ids:
         raise ValueError("The answer names no source that we supplied")
+    check_script(answer.message, question.language)
     return answer.model_copy(update={"source_ids": source_ids if answer.found else []})
 
 
