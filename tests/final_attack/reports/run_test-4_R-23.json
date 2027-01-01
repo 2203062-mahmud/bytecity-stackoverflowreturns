@@ -1,0 +1,506 @@
+{
+  "problem": "test-4",
+  "run_id": "R-23",
+  "spm": 2,
+  "elapsed_s": 145.4,
+  "timed_out": false,
+  "stuck_joining": false,
+  "run": {
+    "run_id": "R-23",
+    "status": "ENDED",
+    "at": "2027-01-02T00:05:00+06:00",
+    "ends_at": "2027-01-02T00:05:00+06:00",
+    "messages": [
+      "MSG-398",
+      "MSG-505",
+      "MSG-979"
+    ],
+    "cases": [
+      {
+        "case_id": "K-1",
+        "opened_at": "2027-01-01T23:03:46+06:00",
+        "closed_at": "2027-01-01T23:50:59+06:00",
+        "outcome": "LOST",
+        "message_ids": [
+          "MSG-398"
+        ],
+        "action_ids": [
+          "A-1",
+          "A-2",
+          "A-3",
+          "A-6",
+          "A-8",
+          "A-10",
+          "A-12",
+          "A-13",
+          "A-14",
+          "A-15"
+        ],
+        "freeze_ids": []
+      },
+      {
+        "case_id": "K-2",
+        "opened_at": "2027-01-01T23:11:33+06:00",
+        "closed_at": "2027-01-02T00:01:15+06:00",
+        "outcome": "PARTIAL",
+        "message_ids": [
+          "MSG-505"
+        ],
+        "action_ids": [
+          "A-4",
+          "A-5",
+          "A-7",
+          "A-11"
+        ],
+        "freeze_ids": [
+          "FZ-1",
+          "FZ-2"
+        ]
+      },
+      {
+        "case_id": "K-3",
+        "opened_at": "2027-01-01T23:23:31+06:00",
+        "closed_at": "2027-01-01T23:29:52+06:00",
+        "outcome": "REJECTED",
+        "message_ids": [
+          "MSG-979"
+        ],
+        "action_ids": [
+          "A-9"
+        ],
+        "freeze_ids": []
+      }
+    ]
+  },
+  "inbox_count": 26,
+  "inbox": [
+    {
+      "run_id": "R-23",
+      "n": 1,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T22:55:00+06:00",
+      "bank": "BCB",
+      "name": "Byte City Bank",
+      "token": "-vYxagIAmt3XnRTiyRNdX6MIfl-8qcnB"
+    },
+    {
+      "run_id": "R-23",
+      "n": 2,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T22:55:00+06:00",
+      "bank": "NEON",
+      "name": "Neon Bank",
+      "token": "bKnvZQErgvRF6nkGbBq2eOmLZBjeq6dB"
+    },
+    {
+      "run_id": "R-23",
+      "n": 3,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T22:55:00+06:00",
+      "bank": "DOEL",
+      "name": "Doel Wallet",
+      "token": "8SWnKA65BoQHs7uiuAUBnu4V7Enxpulh"
+    },
+    {
+      "run_id": "R-23",
+      "n": 4,
+      "kind": "BANK_JOINED",
+      "at": "2027-01-01T22:55:00+06:00",
+      "bank": "OHB",
+      "name": "Old Harbour Bank",
+      "token": "0G7Z31SNpkpxoz-QcgE0v39QLLGSTSZz"
+    },
+    {
+      "run_id": "R-23",
+      "n": 5,
+      "kind": "RUN_STARTED",
+      "at": "2027-01-01T22:55:00+06:00",
+      "starts_at": "2027-01-01T22:55:00+06:00",
+      "ends_at": "2027-01-02T00:05:00+06:00",
+      "seconds_per_minute": 2.0
+    },
+    {
+      "run_id": "R-23",
+      "n": 6,
+      "kind": "MESSAGE",
+      "at": "2027-01-01T23:02:00+06:00",
+      "id": "MSG-398",
+      "bank": "BCB",
+      "customer": {
+        "id": "C-211",
+        "name": "Shahana Parvin",
+        "accounts": [
+          "BC-6471"
+        ]
+      },
+      "text": "Supplier er naam e message ashchilo je tader account number bodlaise. Ami 1,30,000 taka pathaisi. Ekhon ashol supplier bole tara kono message dey nai! Please taka ta atkan",
+      "transfer_ref": "TX-8338813",
+      "attachments": []
+    },
+    {
+      "run_id": "R-23",
+      "n": 7,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:08:57+06:00",
+      "action_id": "A-1",
+      "result": {
+        "status": "AVAILABLE",
+        "evidence_id": "ST-1",
+        "text": "WhatsApp e supplier er chobi deya number theke message. bollo ajker moddhe na dile mal ashbe na",
+        "attachments": []
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 8,
+      "kind": "MESSAGE",
+      "at": "2027-01-01T23:10:00+06:00",
+      "id": "MSG-505",
+      "bank": "BCB",
+      "customer": {
+        "id": "C-118",
+        "name": "Rahima Khatun",
+        "accounts": [
+          "BC-1029",
+          "DW-0300"
+        ]
+      },
+      "text": "bhai amar account theke 85 hajar taka chole gese!! ami kichu kori nai, taratari kisu koren",
+      "transfer_ref": "TX-7043816",
+      "attachments": []
+    },
+    {
+      "run_id": "R-23",
+      "n": 9,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:12:25+06:00",
+      "action_id": "A-2",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-1"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 10,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:17:07+06:00",
+      "action_id": "A-4",
+      "result": {
+        "status": "AVAILABLE",
+        "evidence_id": "ST-2",
+        "text": "bank theke phone korse bolse amar card bondho hoye jabe. ekta code ashchilo, oita bolsi. tarpor e dekhi taka nai",
+        "attachments": []
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 11,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:17:10+06:00",
+      "action_id": "A-3",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-2"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 12,
+      "kind": "MESSAGE",
+      "at": "2027-01-01T23:18:00+06:00",
+      "id": "MSG-979",
+      "bank": "DOEL",
+      "customer": {
+        "id": "C-119",
+        "name": "Tanvir Hasan",
+        "accounts": [
+          "DW-0317"
+        ]
+      },
+      "text": "Amar ammur account theke taka churi hoise, 85000. Uni Rahima Khatun, Byte City Bank. Please help, uni onek kanna kortese",
+      "transfer_ref": null,
+      "attachments": []
+    },
+    {
+      "run_id": "R-23",
+      "n": 13,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:21:24+06:00",
+      "action_id": "A-5",
+      "result": {
+        "status": "ACCEPTED",
+        "freeze_id": "FZ-1",
+        "kind": "PERMANENT"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 14,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:25:00+06:00",
+      "action_id": "A-6",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-3"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 15,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:27:54+06:00",
+      "action_id": "A-7",
+      "result": {
+        "status": "ACCEPTED",
+        "freeze_id": "FZ-2",
+        "kind": "TEMPORARY"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 16,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:28:32+06:00",
+      "action_id": "A-9",
+      "result": {
+        "status": "NONE"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 17,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:30:07+06:00",
+      "action_id": "A-8",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-4"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 18,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:33:12+06:00",
+      "action_id": "A-10",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-5"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 19,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:33:32+06:00",
+      "action_id": "A-11",
+      "result": {
+        "status": "LATER"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 20,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:38:32+06:00",
+      "action_id": "A-12",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-6"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 21,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:41:27+06:00",
+      "action_id": "A-13",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-7"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 22,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:46:45+06:00",
+      "action_id": "A-14",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-8"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 23,
+      "kind": "FREEZE_LAPSED",
+      "at": "2027-01-01T23:47:54+06:00",
+      "freeze_id": "FZ-2",
+      "account_id": "NB-4471",
+      "amount": 49462
+    },
+    {
+      "run_id": "R-23",
+      "n": 24,
+      "kind": "ACTION_RESULT",
+      "at": "2027-01-01T23:49:38+06:00",
+      "action_id": "A-15",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-9"
+      }
+    },
+    {
+      "run_id": "R-23",
+      "n": 25,
+      "kind": "CALLER_UPDATE",
+      "at": "2027-01-01T23:51:00+06:00",
+      "message_id": "MSG-505",
+      "info": "POLICE_REPORT",
+      "evidence_id": "ST-3",
+      "text": "thana theke GD korlam, copy dilam",
+      "attachments": [
+        {
+          "id": "F-2",
+          "name": "gd-copy.pdf",
+          "content_type": "application/pdf",
+          "url": "/v1/runs/R-23/files/F-2"
+        }
+      ]
+    },
+    {
+      "run_id": "R-23",
+      "n": 26,
+      "kind": "RUN_ENDED",
+      "at": "2027-01-02T00:05:00+06:00"
+    }
+  ],
+  "actions": {
+    "A-1": {
+      "action_id": "A-1",
+      "case_id": "K-1",
+      "type": "ASK_CALLER",
+      "started_at": "2027-01-01T23:03:57+06:00",
+      "ready_at": "2027-01-01T23:08:57+06:00",
+      "result": {
+        "status": "AVAILABLE",
+        "evidence_id": "ST-1",
+        "text": "WhatsApp e supplier er chobi deya number theke message. bollo ajker moddhe na dile mal ashbe na",
+        "attachments": []
+      }
+    },
+    "A-2": {
+      "action_id": "A-2",
+      "case_id": "K-1",
+      "type": "ESCALATE",
+      "started_at": "2027-01-01T23:04:25+06:00",
+      "ready_at": "2027-01-01T23:12:25+06:00",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-1"
+      }
+    },
+    "A-3": {
+      "action_id": "A-3",
+      "case_id": "K-1",
+      "type": "ESCALATE",
+      "started_at": "2027-01-01T23:09:10+06:00",
+      "ready_at": "2027-01-01T23:17:10+06:00",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-2"
+      }
+    },
+    "A-6": {
+      "action_id": "A-6",
+      "case_id": "K-1",
+      "type": "ESCALATE",
+      "started_at": "2027-01-01T23:17:00+06:00",
+      "ready_at": "2027-01-01T23:25:00+06:00",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-3"
+      }
+    },
+    "A-8": {
+      "action_id": "A-8",
+      "case_id": "K-1",
+      "type": "ESCALATE",
+      "started_at": "2027-01-01T23:22:07+06:00",
+      "ready_at": "2027-01-01T23:30:07+06:00",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-4"
+      }
+    },
+    "A-10": {
+      "action_id": "A-10",
+      "case_id": "K-1",
+      "type": "ESCALATE",
+      "started_at": "2027-01-01T23:25:12+06:00",
+      "ready_at": "2027-01-01T23:33:12+06:00",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-5"
+      }
+    },
+    "A-12": {
+      "action_id": "A-12",
+      "case_id": "K-1",
+      "type": "ESCALATE",
+      "started_at": "2027-01-01T23:30:32+06:00",
+      "ready_at": "2027-01-01T23:38:32+06:00",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-6"
+      }
+    },
+    "A-13": {
+      "action_id": "A-13",
+      "case_id": "K-1",
+      "type": "ESCALATE",
+      "started_at": "2027-01-01T23:33:27+06:00",
+      "ready_at": "2027-01-01T23:41:27+06:00",
+      "result": {
+        "status": "APPROVED",
+        "amount": 130000,
+        "account_id": "BC-8836",
+        "evidence_id": "AP-7"
+      }
+    }
+  },
+  "freezes": {},
+  "documents": []
+}
