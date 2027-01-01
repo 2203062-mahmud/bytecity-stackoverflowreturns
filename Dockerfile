@@ -10,7 +10,7 @@ RUN apk add --no-cache python3 \
 FROM node:22-alpine AS frontend
 WORKDIR /srv/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
@@ -21,7 +21,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.10 /uv /usr/local/bin/uv
 ENV UV_PYTHON=/usr/bin/python3 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
 WORKDIR /srv/backend
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
+RUN uv sync --locked --no-dev
 # Debug symbols, C sources and test helpers are a third of the size, and nothing uses them here.
 # Bytecode is left out too: it would add 20 MB to start in 2 seconds, not 6.
 RUN find .venv -name '*.so*' -type f -exec strip --strip-unneeded {} + \
