@@ -1072,11 +1072,12 @@ async def _decide(
             .order_by(Decision.at.desc())
             .limit(1)
         )
-        if latest and (latest.verdict, latest.reason, latest.amount) == (
-            judgement.verdict,
-            reason,
-            amount,
-        ):
+        if latest and (
+            latest.verdict,
+            latest.reason,
+            latest.innocent_explanation,
+            latest.amount,
+        ) == (judgement.verdict, reason, judgement.innocent_explanation, amount):
             return
         session.add(
             Decision(
@@ -1086,6 +1087,7 @@ async def _decide(
                 type="FREEZE",
                 verdict=judgement.verdict,
                 reason=reason,
+                innocent_explanation=judgement.innocent_explanation,
                 account_id=flow.account_id,
                 amount=amount,
                 basis=basis,
