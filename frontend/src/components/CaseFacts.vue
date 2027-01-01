@@ -8,6 +8,7 @@ import {
   ACCOUNT_ROLE, BANK_NAMES, FREEZE_KIND, FREEZE_STATUS, LINK_REASON, OUTCOME, VERDICT, humanise, labelOf,
 } from '@/lib/domain'
 import { dateTime, taka, timeOnly, usd } from '@/lib/format'
+import { plainWords } from '@/lib/plainWords'
 import type { CaseDetail, CaseLinks, CaseMessage } from '@/lib/types'
 
 /** The people, freezes and accounts of a case, beside its steps. */
@@ -33,7 +34,7 @@ const languageOf = ({ language }: CaseMessage) => ({ BANGLA: 'bn', BANGLISH: 'bn
     </section>
     <section v-if="detail.report_to_bank">
       <h2>Report to the bank</h2>
-      <p class="as-written">{{ detail.report_to_bank }}</p>
+      <p class="as-written">{{ plainWords(detail.report_to_bank) }}</p>
     </section>
 
     <section>

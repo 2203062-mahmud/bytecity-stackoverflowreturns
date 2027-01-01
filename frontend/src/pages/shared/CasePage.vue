@@ -84,6 +84,7 @@ const view = ref<'steps' | 'facts'>('steps')
   .columns { grid-template-columns: 1fr; }
   .columns > .facts { border-left: 0; }
   .on-steps > .facts, .on-facts > .steps { display: none; }
-  .steps > h2 { display: none; }
+  /* The switch above says it already, but screen readers need the heading. */
+  .steps > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 </style>

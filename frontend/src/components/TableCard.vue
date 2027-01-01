@@ -33,7 +33,6 @@ const rows = computed(() => {
     <div v-if="$slots.filters" class="card filters-card"><slot name="filters" /></div>
     <div class="card table-card">
       <DataState :resource="resource" edge :is-empty="(page) => (page.total ?? page.items.length) === 0">
-        <template #missing><slot name="empty" /></template>
         <template #loading><DataTable :label="label" :columns="columns" :rows="[]" :row-key="rowKey" :row-link="rowLink" loading /></template>
         <template #empty><slot name="empty" /></template>
         <template #missing><EmptyState title="No run yet" text="This list fills as soon as the city starts a run." /></template>

@@ -27,7 +27,7 @@ const left = computed(() => (urgent.value ? timeLeft(urgent.value, props.detail.
       <h1>Case {{ detail.city_case_id }}</h1>
       <span>{{ labelOf(CASE_KIND, detail.kind).text }}</span>
       <StatusText :labels="CASE_STATE" :value="detail.state" />
-      <StatusText v-if="detail.outcome" :labels="OUTCOME" :value="detail.outcome" />
+      <StatusText v-if="detail.outcome" chip :labels="OUTCOME" :value="detail.outcome" />
     </div>
     <div v-if="detail.attention.length || detail.attention_reason" class="attention">
       <StatusText v-for="flag in detail.attention" :key="flag" class="flag" :labels="ATTENTION" :value="flag" />
