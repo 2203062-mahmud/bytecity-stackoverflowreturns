@@ -446,7 +446,8 @@ The `code` from `SEND_CODE` is secret: never log it, show it in a portal, or put
 | 403 | `BANK_NOT_CONNECTED` | Work with limited records. Freezes are still allowed |
 | 404 | `*_NOT_FOUND` | Treat as a fact: for example, the claimed transfer doesn't exist |
 | 409 | `RUN_NOT_STARTED` | Connect the remaining banks, then wait |
-| 409 | `RUN_FINISHED`, `CASE_CLOSED` | Stop acting there |
+| 409 | `RUN_FINISHED` | Stop acting in that run |
+| 409 | `CASE_CLOSED` | Don't retry. A closed case accepts actions only while one of its freezes is under review |
 | 409 | `MESSAGE_IN_CASE` | Use the `case_id` in the error |
 | 409 | `KEY_REUSED` | Our bug: one key was used for two different requests |
 | 429 | `SLOW_DOWN` | Wait, then retry |
