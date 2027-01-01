@@ -91,7 +91,7 @@ flowchart TB
 
 | Part | Choice | Why |
 |---|---|---|
-| Backend | Python 3.11+, FastAPI, asyncio | Familiar from Night Watch; the work is mostly waiting on I/O |
+| Backend | Python 3.12, FastAPI, asyncio | Familiar from Night Watch; the work is mostly waiting on I/O |
 | Database | Postgres, SQLAlchemy, Alembic | Durable state, transactions and a job queue in one place |
 | Front end | React + Vite + TypeScript, served by the backend | One deployment, same-origin cookies, no CORS |
 | LLM | One gateway with two configurable models: `FAST` and `STRONG` | Cheap by default, strong only when needed |
@@ -615,7 +615,7 @@ backend/
     investigate/  tracing, ledger, signals, matching
     rules/        documents, in-force check, policies, gate
     city/         API client, rate limiter, outbox
-    llm/          gateway, prompts, schemas
+    llm/          contract with the backend, gateway, prompts, fallback
     portal/       auth, bank scoping, notices
     db/           models, migrations
   tests/

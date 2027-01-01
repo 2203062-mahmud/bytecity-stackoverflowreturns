@@ -7,7 +7,8 @@ The full brief is in [problemset/problemset.md](problemset/problemset.md), and o
 
 | Path | Purpose |
 | --- | --- |
-| `backend/` | Event API, case workers and AI (not started) |
+| `backend/` | Event API and case engine (folders ready, code not started) |
+| `backend/app/llm/` | Everything that calls a language model. Start with [its guide](backend/app/llm/README.md) |
 | `frontend/` | Admin panel and bank portal (not started) |
 | `docs/` | [API reference](docs/api.md), [bank rules](docs/bank-rules.md) and diagrams |
 | `data/` | Downloaded bank documents. Local only, not committed |
@@ -26,3 +27,10 @@ The full brief is in [problemset/problemset.md](problemset/problemset.md), and o
    The event API URL is `http://host.docker.internal:8000/events`.
 4. Put the key it shows in `.env` as `CITY_KEY`.
 5. Start Postgres: `docker compose up -d`
+6. Install the backend and run its tests. `uv` downloads Python 3.12 if you don't have it:
+
+   ```
+   cd backend
+   uv sync
+   uv run pytest
+   ```
