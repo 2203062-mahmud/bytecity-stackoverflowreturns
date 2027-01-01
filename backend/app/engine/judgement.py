@@ -92,9 +92,6 @@ async def judge_account(
     freeze = opinion.verdict is Verdict.INVOLVED or (
         opinion.verdict is Verdict.UNCLEAR and _freeze_in_doubt(decisive, about_to_leave)
     )
-    # When no model can weigh the account, freeze a traced theft that already looks suspicious.
-    if not freeze and opinion.decided_by == "FALLBACK" and suspicious >= 1 and innocent is None:
-        freeze = True
     reason = f"{opinion.reason} {USED_CORRECTION}" if corrections else opinion.reason
     return Judgement(
         opinion.verdict,

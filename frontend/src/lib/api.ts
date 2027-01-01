@@ -76,8 +76,8 @@ export const api = {
   },
   documents: {
     list: (query: DocumentFilters, signal?: AbortSignal) => get<Page<BankDocument>>('/api/documents', query, signal),
-    get: (document: string, signal?: AbortSignal) =>
-      get<BankDocumentDetail>(`/api/documents/${id(document)}`, {}, signal),
+    get: (document: string, signal?: AbortSignal, run_id?: string | null) =>
+      get<BankDocumentDetail>(`/api/documents/${id(document)}`, { run_id }, signal),
     fileUrl: (document: string) => `/api/documents/${id(document)}/file`,
   },
 }

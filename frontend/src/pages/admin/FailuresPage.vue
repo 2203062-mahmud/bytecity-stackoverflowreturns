@@ -13,6 +13,7 @@ import { usePanel } from '@/composables/usePanel'
 import type { FailureFilters } from '@/lib/api'
 import { FAILURE_TYPE, labelOf } from '@/lib/domain'
 import { timeOnly } from '@/lib/format'
+import { plainWords } from '@/lib/plainWords'
 import type { Failure } from '@/lib/types'
 
 const { filters, params, setFilter, setOffset } = useListQuery<FailureFilters>(['type'])
@@ -26,6 +27,11 @@ const COLUMNS: Column[] = [
   { key: 'bank', label: 'Bank' },
   { key: 'time', label: 'Time', align: 'end' },
 ]
+/** "REQUEST_FREEZE ended as FAILED" becomes "Request freeze ended as failed". */
+const failureText = (text: string) => {
+  const words = plainWords(text).replace(/ended as [A-Z]+$/, (end) => end.toLowerCase())
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 const linkOf = (failure: Failure) => (failure.case_id ? { to: casePath(failure.case_id), text: 'Open the case of this failure' } : null)
 </script>
 
@@ -43,7 +49,7 @@ const linkOf = (failure: Failure) => (failure.case_id ? { to: casePath(failure.c
         <EmptyState v-else title="Nothing has failed" text="If a bank doesn't answer or the AI breaks down, you see here what happened and how it was solved." />
       </template>
 
-      <template #cell-what="{ row }"><strong>{{ row.summary }}</strong><p class="muted">{{ labelOf(FAILURE_TYPE, row.type).text }}</p></template>
+      <template #cell-what="{ row }"><strong>{{ failureText(row.summary) }}</strong><p class="muted">{{ labelOf(FAILURE_TYPE, row.type).text }}</p></template>
       <template #cell-solved="{ row }"><StatusText chip :value="row.recovered ? { text: 'Solved', tone: 'good' } : { text: 'Not solved', tone: 'bad' }" /></template>
       <template #cell-recovery="{ row }"><span v-if="row.recovery">{{ row.recovery }}</span></template>
       <template #cell-bank="{ row }"><BankMarks v-if="row.bank" :banks="[row.bank]" /></template>

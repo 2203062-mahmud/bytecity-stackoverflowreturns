@@ -29,6 +29,9 @@ const earlier = computed(() => {
   return `Show ${steps} earlier steps${decisions ? `, with ${decisions === 1 ? '1 decision' : `${decisions} decisions`}` : ''}`
 })
 const correctionsOf = (decision: Decision) => props.corrections.filter((one) => one.decision_id === decision.decision_id)
+/** When the step only repeats the decision's reason, which is right below it, it gets a short title. */
+const titleOf = (step: TimelineStep, decision: Decision | null) =>
+  decision && step.title === decision.reason ? `Decided about ${decision.account ?? 'the case'}` : undefined
 const iconOf = (type: StepType): IconName => ICON_OF[type] ?? 'info'
 </script>
 
@@ -49,7 +52,7 @@ const iconOf = (type: StepType): IconName => ICON_OF[type] ?? 'info'
           <summary>{{ others.length + 1 }} lookups, until {{ timeOnly(others.at(-1)!.at) }}</summary>
           <CaseStep v-for="step in [first, ...others]" :key="step.seq" class="folded" :step="step" />
         </details>
-        <CaseStep v-else :step="first" />
+        <CaseStep v-else :step="first" :title="titleOf(first, decision)" />
         <DecisionDetail
           v-if="decision" class="decision" :case-id="caseId" :decision="decision" :corrections="correctionsOf(decision)"
           @corrected="$emit('corrected')"

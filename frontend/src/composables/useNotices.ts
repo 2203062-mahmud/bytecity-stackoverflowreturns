@@ -1,11 +1,16 @@
 import { toValue, type MaybeRefOrGetter } from 'vue'
 import { api, type Paging } from '@/lib/api'
+import { asPage } from '@/lib/repair'
 import type { NoticeDraft } from '@/lib/types'
 import { useAction } from './useAction'
 import { useResource } from './useResource'
 
 export function useNotices(paging: MaybeRefOrGetter<Paging>) {
-  const notices = useResource((signal) => api.notices.list(toValue(paging), signal), {
+  const load = async (signal: AbortSignal) => {
+    const { limit, offset } = toValue(paging)
+    return asPage(await api.notices.list({ limit, offset }, signal), limit, offset)
+  }
+  const notices = useResource(load, {
     key: () => JSON.stringify(toValue(paging)),
   })
 

@@ -3,10 +3,12 @@ import { computed, useTemplateRef } from 'vue'
 import DataTable, { type Column } from './DataTable.vue'
 import MoneyDrawing from './MoneyDrawing.vue'
 import MoneyTrail from './MoneyTrail.vue'
+import { useSession } from '@/composables/useSession'
 import { useWidth } from '@/composables/useWidth'
 import { BANK_NAMES } from '@/lib/domain'
 import { taka, timeOnly } from '@/lib/format'
 import { drawMoneyMap } from '@/lib/moneyMap'
+import { completeMap } from '@/lib/repair'
 import type { MoneyMap } from '@/lib/types'
 
 /** From this width on, a long trail scrolls sideways. Below it, the trail runs from top to bottom instead. */
@@ -22,12 +24,14 @@ const COLUMNS: Column[] = [
 ]
 
 const props = defineProps<{ map: MoneyMap }>()
+const { user } = useSession()
+const whole = computed(() => completeMap(props.map, user.value?.bank ?? null))
 const box = useTemplateRef<HTMLElement>('box')
 const width = useWidth(box)
-const drawing = computed(() => drawMoneyMap(props.map, width.value ?? 0))
+const drawing = computed(() => drawMoneyMap(whole.value, width.value ?? 0))
 const isDrawn = computed(() => width.value === null || width.value >= WIDE || drawing.value.width <= width.value)
 
-const nodes = computed(() => new Map(props.map.nodes.map((node) => [node.id, node])))
+const nodes = computed(() => new Map(whole.value.nodes.map((node) => [node.id, node])))
 function describe(id: string): string {
   const node = nodes.value.get(id)
   if (!node) return 'Unknown account'

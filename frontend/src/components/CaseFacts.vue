@@ -97,7 +97,7 @@ const languageOf = ({ language }: CaseMessage) => ({ BANGLA: 'bn', BANGLISH: 'bn
         <div v-if="detail.closed_at"><dt>Closed</dt><dd>{{ dateTime(detail.closed_at) }}</dd></div>
         <div><dt>Caller's bank</dt><dd>{{ BANK_NAMES[detail.caller_bank] }}</dd></div>
         <div><dt>Banks involved</dt><dd>{{ detail.banks_involved.map((bank) => BANK_NAMES[bank]).join(', ') }}</dd></div>
-        <div v-if="detail.llm_cost_usd !== undefined"><dt>AI cost</dt><dd>{{ usd(detail.llm_cost_usd) }}</dd></div>
+        <div v-if="detail.llm_cost_usd"><dt>AI cost</dt><dd>{{ usd(detail.llm_cost_usd) }}</dd></div>
       </dl>
     </section>
   </div>

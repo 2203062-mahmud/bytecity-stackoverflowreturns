@@ -4,6 +4,7 @@ import StatusText from './StatusText.vue'
 import { usePanel } from '@/composables/usePanel'
 import { BANK_NAMES, CONFIDENCE, DECIDED_BY, VERDICT, humanise, labelOf } from '@/lib/domain'
 import { dateTime } from '@/lib/format'
+import { plainWords } from '@/lib/plainWords'
 import type { Correction, Decision } from '@/lib/types'
 
 defineProps<{ caseId: string; decision: Decision; corrections: Correction[] }>()
@@ -18,14 +19,14 @@ const { isAdmin, documentPath } = usePanel()
       <StatusText class="verdict" :labels="VERDICT" :value="decision.verdict" />
       <p class="muted">{{ labelOf(CONFIDENCE, decision.confidence).text }}. {{ labelOf(DECIDED_BY, decision.decided_by).text }}.</p>
     </header>
-    <p class="reading">{{ decision.reason }}</p>
+    <p class="reading">{{ plainWords(decision.reason) }}</p>
 
     <dl>
       <div v-if="decision.signals.length">
         <dt>Signals</dt>
         <dd>
           <ul>
-            <li v-for="signal in decision.signals" :key="signal.name">
+            <li v-for="(signal, index) in decision.signals" :key="index">
               {{ humanise(signal.name) }}: {{ signal.detail }} <span class="muted">({{ humanise(signal.direction).toLowerCase() }})</span>
             </li>
           </ul>
@@ -41,7 +42,7 @@ const { isAdmin, documentPath } = usePanel()
         <dd>
           <ul>
             <li v-for="document in decision.documents" :key="document.id">
-              <RouterLink :to="documentPath(document.id)">{{ document.id }}, {{ document.title }}</RouterLink>
+              <RouterLink :to="documentPath(document.id)">{{ document.id }}<template v-if="document.title !== document.id">, {{ document.title }}</template></RouterLink>
             </li>
           </ul>
         </dd>

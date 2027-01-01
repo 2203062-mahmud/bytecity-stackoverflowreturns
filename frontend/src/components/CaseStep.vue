@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import StatusText from './StatusText.vue'
-import { STEP_STATUS, humanise } from '@/lib/domain'
+import { OUTCOME, STEP_STATUS, humanise } from '@/lib/domain'
 import { timeOnly } from '@/lib/format'
+import { plainWords } from '@/lib/plainWords'
 import type { TimelineStep } from '@/lib/types'
 
-const props = defineProps<{ step: TimelineStep }>()
+const props = defineProps<{ step: TimelineStep; title?: string }>()
+const title = computed(() => {
+  const { title: own, type } = props.step
+  if (props.title) return props.title
+  if (type === 'CLOSE' && Object.hasOwn(OUTCOME, own)) return `Closed the case: ${OUTCOME[own as keyof typeof OUTCOME].text.toLowerCase()}`
+  return plainWords(own)
+})
+/** What the title already says isn't said again. */
+const result = computed(() => (props.title || !props.step.result || props.step.result === props.step.title ? null : plainWords(props.step.result)))
+const details = computed(() => Object.entries(props.step.detail ?? {}).filter(([, value]) => value !== null && value !== undefined && value !== ''))
 
 /** Shown only when the answer came later than the question. */
 const answeredAt = computed(() => {
@@ -13,20 +23,20 @@ const answeredAt = computed(() => {
   return props.step.finished_at && end !== timeOnly(props.step.at) ? end : null
 })
 const show = (value: unknown): string =>
-  Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value)
+  Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? JSON.stringify(value) : plainWords(String(value))
 </script>
 
 <template>
   <div class="step">
     <p>
-      {{ step.title }}
+      {{ title }}
       <StatusText v-if="step.status !== 'DONE'" class="state" :labels="STEP_STATUS" :value="step.status" />
     </p>
-    <p v-if="step.result" class="muted">{{ step.result }}<template v-if="answeredAt">, {{ answeredAt }}</template></p>
-    <details v-if="step.detail">
+    <p v-if="result" class="muted">{{ result }}<template v-if="answeredAt">, {{ answeredAt }}</template></p>
+    <details v-if="details.length">
       <summary>Details</summary>
       <dl>
-        <div v-for="(value, name) in step.detail" :key="name"><dt>{{ humanise(String(name)) }}</dt><dd>{{ show(value) }}</dd></div>
+        <div v-for="[name, value] in details" :key="name"><dt>{{ humanise(name) }}</dt><dd>{{ show(value) }}</dd></div>
       </dl>
     </details>
   </div>

@@ -1,6 +1,8 @@
 import { toValue, type MaybeRefOrGetter } from 'vue'
 import { api, type CaseFilters, type FreezeFilters } from '@/lib/api'
-import type { TimelineStep } from '@/lib/types'
+import { completeFreezes, lacksFreezeFields } from '@/lib/repair'
+import { lastSeq, mergeSteps } from '@/lib/timeline'
+import type { CaseDetail, TimelineStep } from '@/lib/types'
 import { useAction } from './useAction'
 import { POLL, useResource } from './useResource'
 import { useSelectedRun } from './useRuns'
@@ -25,8 +27,9 @@ export function useFreezes(filters: MaybeRefOrGetter<FreezeFilters>) {
 
 /** Everything on one case's page. */
 export function useCase(caseId: string) {
-  const detail = useResource((signal) => api.cases.get(caseId, signal), { pollMs: () => pace(POLL.live) })
-  const timeline = useResource<TimelineStep[]>((signal, known) => loadSteps(caseId, known ?? [], signal), {
+  const { runId } = useSelectedRun()
+  const detail = useResource((signal) => loadCase(caseId, runId.value, signal), { pollMs: () => pace(POLL.live) })
+  const timeline = useResource<TimelineStep[]>((signal) => loadSteps(caseId, signal), {
     pollMs: () => pace(POLL.live),
   })
   const moneyMap = useResource((signal) => api.cases.moneyMap(caseId, signal), { pollMs: () => pace(POLL.calm) })
@@ -40,11 +43,22 @@ export function useCase(caseId: string) {
   return { detail, timeline, moneyMap, links }
 }
 
-async function loadSteps(caseId: string, _known: TimelineStep[], signal: AbortSignal): Promise<TimelineStep[]> {
-  // The backend numbers every step again on each answer, so a later step can move.
-  // Loading the whole list each time keeps a step from going missing or showing twice.
-  const { items } = await api.cases.timeline(caseId, 0, signal)
-  return items
+async function loadCase(caseId: string, runId: string | null, signal: AbortSignal): Promise<CaseDetail> {
+  const detail = await api.cases.get(caseId, signal)
+  if (!lacksFreezeFields(detail)) return detail
+  const known = await api.freezes.list({ run_id: runId, limit: 100 }, signal).catch(() => null)
+  return completeFreezes(detail, known?.items ?? [])
+}
+
+/** All steps, from the first one: the backend numbers them again whenever one is added in the middle. */
+async function loadSteps(caseId: string, signal: AbortSignal): Promise<TimelineStep[]> {
+  let steps: TimelineStep[] = []
+  for (;;) {
+    const after = lastSeq(steps)
+    const { items } = await api.cases.timeline(caseId, after, signal)
+    steps = mergeSteps(steps, items)
+    if (lastSeq(steps) === after) return steps
+  }
 }
 
 export const useCorrection = (caseId: string) =>

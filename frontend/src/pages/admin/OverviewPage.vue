@@ -26,6 +26,8 @@ const overview = useOverview()
 const runs = useRuns()
 const waiting = usePendingOfficers()
 const urgent = useCases({ attention: 'URGENT', limit: 3 })
+// Counted from the list, because the overview's own number isn't filled yet.
+const unsureCases = useCases({ attention: 'UNSURE', limit: 1 })
 const { casePath } = usePanel()
 
 /** The sun in the banner sets as the run's time is used up. */
@@ -42,9 +44,11 @@ const clock = computed(() => {
 const partsOf = ({ money }: Overview): MoneyPart[] =>
   ([
     { fate: 'frozen', text: 'Frozen', amount: money.frozen },
-    { fate: 'loose', text: 'Not frozen, or at honest shops', amount: money.stolen - money.frozen - money.cashed_out },
+    { fate: 'loose', text: money.cashed_out ? 'Not frozen, or at honest shops' : 'Not frozen, spent or cashed out', amount: money.stolen - money.frozen - money.cashed_out },
     { fate: 'cash', text: 'Cashed out', amount: money.cashed_out },
   ] satisfies MoneyPart[]).filter((part) => part.amount > 0)
+
+const unsureOf = (data: Overview) => Math.max(data.cases.unsure, unsureCases.data?.total ?? 0)
 
 interface Task {
   total: number
@@ -55,7 +59,7 @@ interface Task {
 }
 const tasksOf = (data: Overview): Task[] =>
   ([
-    { total: data.cases.unsure, tone: 'warn', title: data.cases.unsure === 1 ? 'Unsure case' : 'Unsure cases', text: 'The AI could not decide alone', to: '/admin/cases?attention=UNSURE' },
+    { total: unsureOf(data), tone: 'warn', title: unsureOf(data) === 1 ? 'Unsure case' : 'Unsure cases', text: 'The AI could not decide alone', to: '/admin/cases?attention=UNSURE' },
     { total: waiting.value, tone: 'calm', title: waiting.value === 1 ? 'Officer waiting' : 'Officers waiting', text: 'The portal opens once you approve', to: '/admin/banks' },
     { total: data.failures, tone: 'bad', title: data.failures === 1 ? 'Failure' : 'Failures', text: 'See what broke and how it was solved', to: '/admin/failures' },
   ] satisfies Task[]).filter((task) => task.total > 0)
@@ -153,14 +157,14 @@ const most = (values: number[]) => Math.max(1, ...values)
               </ul>
               <p v-else class="muted">No case has ended yet.</p>
             </div>
-            <RouterLink class="cost" to="/admin/costs"><AppIcon name="cpu" :size="20" />AI cost so far<strong>{{ usd(data.llm_cost_usd) }}</strong></RouterLink>
+            <RouterLink v-if="data.llm_cost_usd" class="cost" to="/admin/costs"><AppIcon name="cpu" :size="20" />AI cost so far<strong>{{ usd(data.llm_cost_usd) }}</strong></RouterLink>
           </AppCard>
 
           <AppCard title="Banks" to="/admin/banks" action="Manage banks">
             <ul class="banks">
               <li v-for="row in data.banks" :key="row.bank">
                 <RouterLink :to="`/admin/cases?bank=${row.bank}`">
-                  <span class="name"><strong>{{ BANK_NAMES[row.bank] }}</strong><StatusText v-if="row.last_error_at" :value="{ text: `Error at ${timeOnly(row.last_error_at)}`, tone: 'warn' }" /><span v-else class="muted">No errors</span></span>
+                  <span class="name"><strong>{{ BANK_NAMES[row.bank] }}</strong><StatusText v-if="row.last_error_at" :value="{ text: `Error at ${timeOnly(row.last_error_at)}`, tone: 'warn' }" /></span>
                   <span class="measure"><span><strong>{{ count(row.cases) }}</strong> {{ row.cases === 1 ? 'case' : 'cases' }}</span><ShareBar :value="row.cases" :max="most(data.banks.map((one) => one.cases))" /></span>
                   <span class="measure"><span><strong>{{ row.frozen ? taka(row.frozen) : NONE }}</strong><template v-if="row.frozen"> frozen</template></span><ShareBar :value="row.frozen" :max="most(data.banks.map((one) => one.frozen))" /></span>
                 </RouterLink>
