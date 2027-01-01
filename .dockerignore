@@ -1,0 +1,12 @@
+# Only what the Dockerfile needs. Everything else, such as .env, never reaches a build.
+*
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/alembic.ini
+!backend/app
+!backend/migrations
+!frontend
+frontend/node_modules
+frontend/dist
+**/.env*
+**/__pycache__

@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 
 from app.api import events, health
 from app.api.errors import add_error_handlers
+from app.api.frontend import add_frontend
 from app.city.client import CityClient
 from app.config import Settings, get_settings
 from app.db.session import Database
@@ -72,4 +73,5 @@ def create_app(settings: Settings | None = None, city: CityClient | None = None)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(routes.router)
+    add_frontend(app)
     return app
