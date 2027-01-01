@@ -2,7 +2,7 @@
 import DataState from '@/components/DataState.vue'
 import FilterSelect from '@/components/FilterSelect.vue'
 import ListPager from '@/components/ListPager.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
+import StatusText from '@/components/StatusText.vue'
 import { useFailures } from '@/composables/useAdmin'
 import { useListQuery } from '@/composables/useListQuery'
 import { usePanel } from '@/composables/usePanel'
@@ -26,7 +26,7 @@ const { casePath } = usePanel()
           <tbody>
             <tr v-for="failure in data.items" :key="failure.id">
               <td>{{ dateTime(failure.at) }}</td>
-              <td><StatusBadge :labels="FAILURE_TYPE" :value="failure.type" /></td>
+              <td><StatusText :labels="FAILURE_TYPE" :value="failure.type" /></td>
               <td>{{ failure.bank ? BANK_NAMES[failure.bank] : NONE }}</td>
               <td>{{ failure.summary }}</td>
               <td>{{ failure.recovered ? (failure.recovery ?? 'Recovered') : 'Not recovered' }}</td>

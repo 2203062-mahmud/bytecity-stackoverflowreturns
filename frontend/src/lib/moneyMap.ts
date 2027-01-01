@@ -1,9 +1,11 @@
 /** Works out where to draw each account and arrow of a money map. Money moves from left to right. */
+import type { MoneyPart } from './moneyLine'
 import type { MoneyMap, MoneyNode } from './types'
 
-// Four columns, the usual trail from victim to cash, fit next to the menu on a 1280-pixel screen.
-export const CARD = { width: 160, height: 104 }
-const COLUMN_GAP = 96
+export const CARD = { width: 168, height: 100 }
+/** Each account starts with a bar, and the arrows join those bars into one line. */
+export const BAR = 8
+const COLUMN_GAP = { min: 88, max: 280 }
 const ROW_GAP = 20
 /** Room kept free between cards for an arrow that passes a column without stopping there. */
 const LANE_HEIGHT = 28
@@ -41,11 +43,18 @@ interface Point {
 }
 type Link = Pick<PlacedLink, 'from' | 'to' | 'amount'>
 
-export function drawMoneyMap(map: MoneyMap): MoneyDrawing {
+/** Fills `width` as far as it can, and is wider only when the trail is too long for it. */
+export function drawMoneyMap(map: MoneyMap, width = 0): MoneyDrawing {
   const links = joinTransfers(map)
   const column = findColumns(map.nodes, links)
   const routes = links.map((link) => routeOf(link, column))
   const centre = placeRows(map.nodes, column, routes)
+  const columnCount = Math.max(0, ...column.values()) + 1
+  const roomy = (width - columnCount * CARD.width) / (columnCount - 1 || 1)
+  const stride = CARD.width + Math.min(COLUMN_GAP.max, Math.max(COLUMN_GAP.min, Math.floor(roomy)))
+  const leftOf = (at: number) => at * stride
+  /** Where an arrow touches a stop: the bar of an account, or the middle of a free lane. */
+  const levelOf = (stop: string) => centre.get(stop)! - (column.has(stop) ? (CARD.height - BAR) / 2 : 0)
 
   const nodes = map.nodes.map((node) => ({
     ...node,
@@ -61,9 +70,9 @@ export function drawMoneyMap(map: MoneyMap): MoneyDrawing {
     width: Math.max(0, ...nodes.map((node) => node.x + CARD.width)),
     height: bottom + (routes.some((route) => !route) ? RETURN_HEIGHT : 0),
     nodes,
-    links: separateLabels(links.map((link, index) => {
+    links: separateLabels(stride, links.map((link, index) => {
       const route = routes[index]
-      const points = route?.map((stop, step) => ({ x: leftOf(column.get(link.from)! + step), y: centre.get(stop)! }))
+      const points = route?.map((stop, step) => ({ x: leftOf(column.get(link.from)! + step), y: levelOf(stop) }))
       const place = (id: string): Point => ({ x: leftOf(column.get(id)!), y: centre.get(id)! + CARD.height / 2 })
       return {
         ...link,
@@ -75,11 +84,11 @@ export function drawMoneyMap(map: MoneyMap): MoneyDrawing {
 }
 
 /** Moves amounts down where one would cover another, as when several accounts pay out to cash. */
-function separateLabels(links: PlacedLink[]): PlacedLink[] {
+function separateLabels(stride: number, links: PlacedLink[]): PlacedLink[] {
   const lowest = new Map<number, number>()
   const moved = new Map<PlacedLink, Point>()
   for (const link of [...links].sort((a, b) => a.label.y - b.label.y)) {
-    const gap = Math.floor(link.label.x / (CARD.width + COLUMN_GAP))
+    const gap = Math.floor(link.label.x / stride)
     const y = Math.max(link.label.y, (lowest.get(gap) ?? -Infinity) + LABEL_HEIGHT)
     lowest.set(gap, y)
     moved.set(link, { ...link.label, y })
@@ -88,7 +97,20 @@ function separateLabels(links: PlacedLink[]): PlacedLink[] {
 }
 
 const sum = (links: Link[]) => links.reduce((total, link) => total + link.amount, 0)
-const leftOf = (column: number) => column * (CARD.width + COLUMN_GAP)
+
+/** What became of the stolen money that reached this account. Money it sent on comes last, next to the arrow. */
+export function partsOfStop({ role, received, sent, frozen, stolen_left }: PlacedNode): MoneyPart[] {
+  const parts: MoneyPart[] =
+    role === 'CASH' ? [{ fate: 'cash', text: 'taken out', amount: received }]
+    : role === 'VICTIM' ? [{ fate: 'moved', text: 'stolen', amount: sent }]
+    : role === 'MERCHANT' ? [{ fate: 'shop', text: 'at a shop', amount: received }]
+    : [
+        { fate: 'frozen', text: 'frozen', amount: frozen },
+        { fate: 'loose', text: 'not frozen', amount: stolen_left - frozen },
+        { fate: 'moved', text: 'sent on', amount: sent },
+      ]
+  return parts.filter((part) => part.amount > 0)
+}
 
 /** One arrow for each pair of accounts, oldest first. */
 function joinTransfers({ nodes, edges }: MoneyMap): Link[] {

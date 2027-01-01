@@ -2,7 +2,7 @@
 import DataState from '@/components/DataState.vue'
 import FilterSelect from '@/components/FilterSelect.vue'
 import ListPager from '@/components/ListPager.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
+import StatusText from '@/components/StatusText.vue'
 import { useDocuments } from '@/composables/useDocuments'
 import { useListQuery } from '@/composables/useListQuery'
 import { usePanel } from '@/composables/usePanel'
@@ -47,7 +47,7 @@ const inForceOptions: Record<string, Label> = {
               <td>{{ issuerNames[document.issuer] ?? document.issuer }}</td>
               <td>{{ dateOnly(document.effective) }}</td>
               <td>
-                <StatusBadge v-if="document.why_not" :labels="DOCUMENT_PROBLEM" :value="document.why_not" />
+                <StatusText v-if="document.why_not" :labels="DOCUMENT_PROBLEM" :value="document.why_not" />
                 <template v-else>{{ document.in_force ? 'In force' : 'Not in force' }}</template>
               </td>
             </tr>

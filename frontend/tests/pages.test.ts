@@ -83,7 +83,8 @@ describe('every page opens with data', () => {
 describe('access', () => {
   it('asks a visitor to sign in, then opens the page they wanted', async () => {
     await open('/bank/cases/case-2')
-    expect(app.get('h1').text()).toBe('Sign in')
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(app.get('form button').text()).toBe('Sign in')
     await app.get('input[type=email]').setValue('neon@example.com')
     await app.get('input[type=password]').setValue('anything')
     await app.get('form').trigger('submit')
@@ -138,7 +139,7 @@ describe('access', () => {
 describe('a case', () => {
   it('draws the money map and says what is frozen, free and gone', async () => {
     await open('/bank/cases/case-1', 'bcb@example.com')
-    const stops = app.findAll('.money-map li').map((one) => one.text())
+    const stops = app.findAll('.money-map .stop').map((one) => one.text())
     expect(stops).toHaveLength(4)
     expect(stops[1]).toMatch(/Neon Bank.*NB-••01.*50,000 Tk frozen/)
     expect(stops[2]).toMatch(/Doel Wallet.*15,000 Tk not frozen/)
@@ -151,19 +152,70 @@ describe('a case', () => {
     expect(app.get('article h3').text()).toBe('Freeze: NB-4001, Neon Bank')
   })
 
+  it('shows a decision at the step where it was made', async () => {
+    await open('/admin/cases/case-1', 'admin@example.com')
+    expect(app.get('article').element.parentElement!.textContent).toContain('The Neon account is involved')
+  })
+
+  it("still shows the decisions when the steps can't be loaded", async () => {
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+      url.includes('/timeline') ? new Response('{"error":"INTERNAL","message":"Something broke."}', { status: 500 }) : answer(url, init))
+    await open('/admin/cases/case-1', 'admin@example.com')
+    expect(app.get('.steps [role=alert]').text()).toContain('Something broke. Wait a moment, then try again.')
+    expect(app.get('article h3').text()).toBe('Freeze: NB-4001, Neon Bank')
+  })
+
+  it('says once, not in every section, that the service stopped answering', async () => {
+    await open('/admin/cases/case-1', 'admin@example.com')
+    vi.stubGlobal('fetch', async () => new Response('{"error":"INTERNAL","message":"Something broke."}', { status: 500 }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await arrive()
+    expect(app.findAll('main [role=alert]').map((one) => one.get('p').text())).toEqual(['Something broke. You still see the last answer we got.'])
+    expect(app.get('.statement').text()).toContain('is frozen')
+  })
+
   it.each(['/bank/cases/case-1', '/bank/freezes'])('counts down a temporary freeze on %s', async (path) => {
     await open(path, 'neon@example.com')
     expect(app.text()).toContain('8 min left')
   })
 })
 
+describe('menus', () => {
+  it('opens the account menu, and Escape closes it and gives the focus back', async () => {
+    await open('/bank/cases', 'neon@example.com')
+    const button = app.get<HTMLButtonElement>('.account button')
+    await button.trigger('click')
+    expect(button.attributes('aria-expanded')).toBe('true')
+    expect(app.get('.account').text()).toContain('Sample Officer, Neon')
+    await app.get('.account input').trigger('keydown', { key: 'Escape' })
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button.element)
+  })
+})
+
 describe('dark and light', () => {
-  it('keeps the chosen mode', async () => {
-    await open('/login')
-    await click('Dark mode')
+  it('keeps the chosen mode, and can go back to following the device', async () => {
+    await open('/bank/cases', 'neon@example.com')
+    await app.get('.account button').trigger('click')
+    expect(app.get<HTMLInputElement>('input[value=system]').element.checked).toBe(true)
+    await app.get('input[value=dark]').setValue()
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(localStorage.getItem('theme')).toBe('dark')
-    await click('Light mode')
+    await app.get('input[value=system]').setValue()
+    expect(document.documentElement.dataset.theme).toBeUndefined()
+    expect(localStorage.getItem('theme')).toBeNull()
+  })
+})
+
+describe('the theme icon on the sign-in page', () => {
+  it('switches between dark and light, and says what it will do', async () => {
+    await open('/login')
+    const icon = app.get('button[aria-label="Use dark theme"]')
+    await icon.trigger('click')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(icon.attributes('aria-label')).toBe('Use light theme')
+    await icon.trigger('click')
     expect(document.documentElement.dataset.theme).toBe('light')
   })
 })
@@ -210,7 +262,7 @@ describe('changes', () => {
 
   it('sends a correction', async () => {
     await open('/bank/cases/case-1', 'bcb@example.com')
-    await app.get('article select').setValue('INNOCENT')
+    await app.get('article input[value=INNOCENT]').setValue()
     await app.get('article textarea').setValue('This shop pays the same suppliers every week.')
     await app.get('article form').trigger('submit')
     await arrive()

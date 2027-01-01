@@ -1,135 +1,84 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import AppIcon from '@/components/AppIcon.vue'
+import CaseFacts from '@/components/CaseFacts.vue'
+import CaseHeader from '@/components/CaseHeader.vue'
+import CaseSkeleton from '@/components/CaseSkeleton.vue'
 import CaseTimeline from '@/components/CaseTimeline.vue'
 import DataState from '@/components/DataState.vue'
-import DecisionCard from '@/components/DecisionCard.vue'
-import FreezeTable from '@/components/FreezeTable.vue'
-import MoneyFlow from '@/components/MoneyFlow.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
+import DecisionDetail from '@/components/DecisionDetail.vue'
+import MoneyMapView from '@/components/MoneyMapView.vue'
 import { useCase } from '@/composables/useCases'
 import { usePanel } from '@/composables/usePanel'
-import { ACCOUNT_ROLE, ATTENTION, BANK_NAMES, CASE_KIND, CASE_STATE, LINK_REASON, OUTCOME, VERDICT, labelOf } from '@/lib/domain'
-import { dateTime, taka, timeOnly, usd } from '@/lib/format'
 
 const props = defineProps<{ caseId: string }>()
 const { detail, timeline, moneyMap, links } = useCase(props.caseId)
-const { isAdmin, casePath } = usePanel()
+const { casesPath } = usePanel()
+
+// Back to the list as it was, with its filters and page.
+const previous = window.history.state?.back
+const backPath = typeof previous === 'string' && previous.split('?')[0] === casesPath.value ? previous : casesPath.value
+
+const hasMap = computed(() => !!detail.data?.amount_stolen || !!moneyMap.data?.edges.length)
+/** Small screens show one of the two columns at a time. */
+const view = ref<'steps' | 'facts'>('steps')
 </script>
 
 <template>
-  <DataState v-slot="{ data }" :resource="detail" not-found="This case doesn't exist, or your bank isn't involved in it.">
-    <div class="row">
-      <h1>Case {{ data.city_case_id }}</h1>
-      <StatusBadge :labels="CASE_KIND" :value="data.kind" />
-      <StatusBadge :labels="CASE_STATE" :value="data.state" />
-      <StatusBadge v-if="data.outcome" :labels="OUTCOME" :value="data.outcome" />
-      <StatusBadge v-for="flag in data.attention" :key="flag" :labels="ATTENTION" :value="flag" />
-    </div>
-    <p v-if="data.attention_reason">{{ data.attention_reason }}</p>
-    <p v-if="data.view === 'TRAIL_BANK'" class="soft">
-      Your bank holds an account on this money's trail. The caller's details and other banks' full account numbers are
-      hidden, because they belong to another bank's customers.
-    </p>
+  <div class="case">
+    <RouterLink class="back" :to="backPath"><AppIcon name="arrow-left" />All cases</RouterLink>
+    <DataState :resource="detail" not-found="This case doesn't exist, or your bank isn't involved in it.">
+      <template #loading><CaseSkeleton /></template>
+      <template #default="{ data }">
+        <CaseHeader :detail="data" :totals="moneyMap.data?.totals ?? null" />
 
-    <dl class="figures box">
-      <div><dt>Stolen</dt><dd>{{ taka(data.amount_stolen) }}</dd></div>
-      <div><dt>Frozen</dt><dd>{{ taka(data.amount_frozen) }}</dd></div>
-      <div><dt>Opened</dt><dd>{{ dateTime(data.opened_at) }}</dd></div>
-      <div><dt>Closed</dt><dd>{{ dateTime(data.closed_at) }}</dd></div>
-      <div v-if="data.llm_cost_usd !== undefined"><dt>AI cost</dt><dd>{{ usd(data.llm_cost_usd) }}</dd></div>
-    </dl>
+        <section v-if="hasMap" class="map">
+          <h2>Where the money went</h2>
+          <DataState v-slot="{ data: map }" :resource="moneyMap" :quiet="!!detail.error" :is-empty="(map) => map.edges.length === 0" empty="No transfers traced yet. They appear here as the AI follows the money.">
+            <MoneyMapView :map="map" />
+          </DataState>
+        </section>
 
-    <section v-if="data.summary || data.messages?.length" class="box stack">
-      <h2>What the caller said</h2>
-      <p v-if="data.summary">{{ data.summary }}</p>
-      <blockquote v-for="message in data.messages" :key="message.message_id" style="margin: 0">
-        <p class="soft">{{ message.customer_name }}, {{ dateTime(message.at) }}</p>
-        <p class="text">{{ message.text }}</p>
-      </blockquote>
-    </section>
-
-    <section class="stack">
-      <h2>Decisions</h2>
-      <p v-if="!data.decisions.length" class="soft">No decision yet.</p>
-      <DecisionCard
-        v-for="decision in data.decisions" :key="decision.decision_id" :case-id="caseId" :decision="decision"
-        :corrections="data.corrections.filter((one) => one.decision_id === decision.decision_id)"
-        @corrected="detail.refresh"
-      />
-    </section>
-
-    <section class="box stack">
-      <h2>Every step</h2>
-      <DataState v-slot="{ data: steps }" :resource="timeline" :is-empty="(steps) => steps.length === 0" empty="No steps yet.">
-        <CaseTimeline :steps="steps" />
-      </DataState>
-    </section>
-
-    <section class="stack">
-      <h2>Freezes</h2>
-      <p v-if="!data.freezes.length" class="soft">
-        {{ isAdmin ? 'No freeze in this case.' : 'No freeze at your bank in this case.' }}
-      </p>
-      <template v-else>
-        <p class="soft">City time {{ timeOnly(data.city_now) }}</p>
-        <FreezeTable :freezes="data.freezes" :city-now="data.city_now" />
+        <div class="switch" role="group" aria-label="Show">
+          <button type="button" :aria-pressed="view === 'steps'" @click="view = 'steps'">Steps and decisions</button>
+          <button type="button" :aria-pressed="view === 'facts'" @click="view = 'facts'">Case details</button>
+        </div>
+        <div class="columns" :class="`on-${view}`">
+          <section class="steps">
+            <h2>Steps and decisions</h2>
+            <DataState v-slot="{ data: steps }" :resource="timeline" :quiet="!!detail.error" :is-empty="(steps) => !steps.length && !data.decisions.length" empty="No steps yet. They appear here as the AI works.">
+              <CaseTimeline :case-id="caseId" :steps="steps" :decisions="data.decisions" :corrections="data.corrections" @corrected="detail.refresh" />
+            </DataState>
+            <!-- Decisions come with the case, so they stay readable when the steps can't be loaded. -->
+            <template v-if="timeline.error && !timeline.data">
+              <DecisionDetail
+                v-for="decision in data.decisions" :key="decision.decision_id" :case-id="caseId" :decision="decision"
+                :corrections="data.corrections.filter((one) => one.decision_id === decision.decision_id)" @corrected="detail.refresh"
+              />
+            </template>
+          </section>
+          <CaseFacts class="facts" :detail="data" :links="links" :quiet="!!detail.error" />
+        </div>
       </template>
-    </section>
-
-    <section class="box stack">
-      <h2>Where the money went</h2>
-      <DataState v-slot="{ data: map }" :resource="moneyMap" :is-empty="(map) => map.edges.length === 0" empty="No stolen money traced.">
-        <MoneyFlow :map="map" />
-      </DataState>
-    </section>
-
-    <section class="stack">
-      <h2>Accounts</h2>
-      <p v-if="!data.accounts.length" class="soft">No account looked at yet.</p>
-      <div v-else class="box scroll">
-        <table>
-          <thead>
-            <tr><th>Account</th><th>Bank</th><th>Role</th><th>Verdict</th><th class="number">Stolen money in</th><th class="number">Still there</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="account in data.accounts" :key="`${account.bank} ${account.account} ${account.role}`">
-              <td>{{ account.account }}</td>
-              <td>{{ BANK_NAMES[account.bank] }}</td>
-              <td><StatusBadge :labels="ACCOUNT_ROLE" :value="account.role" /></td>
-              <td><StatusBadge v-if="account.verdict" :labels="VERDICT" :value="account.verdict" /></td>
-              <td class="number">{{ taka(account.stolen_received) }}</td>
-              <td class="number">{{ taka(account.stolen_left) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="box stack">
-      <h2>Linked cases</h2>
-      <DataState
-        v-slot="{ data: linked }"
-        :resource="links"
-        :is-empty="(linked) => !linked.items.length && !linked.hidden_count"
-        empty="No linked cases."
-      >
-        <ul v-if="linked.items.length" class="stack">
-          <li v-for="link in linked.items" :key="link.case_id" class="row">
-            <RouterLink :to="casePath(link.case_id)">{{ link.city_case_id }}</RouterLink>
-            <span>{{ labelOf(LINK_REASON, link.reason).text }}, {{ link.account }}</span>
-            <StatusBadge v-if="link.outcome" :labels="OUTCOME" :value="link.outcome" />
-          </li>
-        </ul>
-        <p v-if="linked.hidden_count" class="soft">{{ linked.hidden_count }} more that your bank isn't involved in.</p>
-      </DataState>
-    </section>
-
-    <section v-if="data.message_to_caller" class="box stack">
-      <h2>Message to the caller</h2>
-      <p class="text">{{ data.message_to_caller }}</p>
-    </section>
-    <section v-if="data.report_to_bank" class="box stack">
-      <h2>Report to the bank</h2>
-      <p class="text">{{ data.report_to_bank }}</p>
-    </section>
-  </DataState>
+    </DataState>
+  </div>
 </template>
+
+<style scoped>
+.case { display: grid; gap: var(--space-16); }
+.back { display: inline-flex; align-items: center; gap: var(--space-4); width: fit-content; text-decoration: none; }
+.back:hover { text-decoration: underline; }
+.map { display: grid; gap: var(--space-16); padding-top: var(--space-24); border-top: 1px solid var(--border); }
+.columns { display: grid; grid-template-columns: 1fr 22rem; gap: var(--space-64); padding-top: var(--space-24); border-top: 1px solid var(--border); }
+.steps { display: grid; align-content: start; gap: var(--space-16); }
+.switch { display: none; }
+
+@media (max-width: 1023px) {
+  .switch { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--border); }
+  .switch > button { min-height: 2.75rem; padding-inline: 0; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-weight: 400; }
+  .switch > button[aria-pressed='true'] { border-bottom-color: var(--primary); color: var(--text); font-weight: 600; }
+  .columns { grid-template-columns: 1fr; padding-top: 0; border-top: 0; }
+  .on-steps > .facts, .on-facts > .steps { display: none; }
+  .steps > h2 { display: none; }
+}
+</style>

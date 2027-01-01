@@ -1,26 +1,29 @@
-import { computed, ref } from 'vue'
+import { computed, readonly, ref } from 'vue'
 
-type Theme = 'dark' | 'light'
+export type ThemeChoice = 'system' | 'light' | 'dark'
 
-// The page follows the device until the user chooses. index.html applies a saved choice before the first paint.
+// The styles follow the device unless this attribute says otherwise. index.html sets a saved choice before the first paint.
 const root = document.documentElement
+const choice = ref((root.dataset.theme ?? 'system') as ThemeChoice)
 const device = window.matchMedia('(prefers-color-scheme: dark)')
 const deviceIsDark = ref(device.matches)
-const chosen = ref(root.dataset.theme as Theme | undefined)
 device.addEventListener('change', (event) => {
   deviceIsDark.value = event.matches
 })
-
-const theme = computed<Theme>(() => chosen.value ?? (deviceIsDark.value ? 'dark' : 'light'))
+/** What is on the screen now. */
+const isDark = computed(() => (choice.value === 'system' ? deviceIsDark.value : choice.value === 'dark'))
 
 export function useTheme() {
   return {
-    theme,
-    switchTheme() {
-      chosen.value = theme.value === 'dark' ? 'light' : 'dark'
-      root.dataset.theme = chosen.value
+    choice: readonly(choice),
+    isDark,
+    chooseTheme(next: ThemeChoice) {
+      choice.value = next
+      if (next === 'system') delete root.dataset.theme
+      else root.dataset.theme = next
       try {
-        localStorage.setItem('theme', chosen.value)
+        if (next === 'system') localStorage.removeItem('theme')
+        else localStorage.setItem('theme', next)
       } catch {
         // Storage can be blocked. The choice then lasts until the page is closed.
       }

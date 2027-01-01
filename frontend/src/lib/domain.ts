@@ -11,7 +11,8 @@ export const BANK_NAMES: Record<BankId, string> = {
   SKY: 'Skyline Bank',
 }
 
-export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'muted'
+/** `soon` is only for time that is running out. */
+export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'muted' | 'soon'
 export interface Label {
   text: string
   tone: Tone

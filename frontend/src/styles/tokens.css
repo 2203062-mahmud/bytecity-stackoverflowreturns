@@ -1,0 +1,66 @@
+/* Every colour, size and space in the app. Components use these names and never a value of their own. */
+:root {
+  color-scheme: light dark;
+
+  /* Theme C in color-themes.md. Keep the two the same. */
+  --bg: light-dark(#f5f7f6, #0e1518);
+  --surface: light-dark(#ffffff, #162024);
+  --border: light-dark(#dbe3e1, #27353a); /* Lines between things. Too faint for the edge of a control. */
+  --text: light-dark(#13211f, #ecf2f1);
+  --muted: light-dark(#566866, #93a5a8);
+  --primary: light-dark(#0f6b62, #5cc2b3); /* Actions, links and the current page */
+  --on-primary: light-dark(#ffffff, #06201c);
+  --accent: light-dark(#c24100, #f5b083); /* Only for time that is running out */
+  --success: light-dark(#2a7f12, #5aba3c);
+  --warning: light-dark(#5c4a00, #fadf45);
+  --critical: light-dark(#a3193d, #f26c78);
+  --info: light-dark(#2f69c4, #6caef8);
+
+  /* Mixed from the colours above, with no new hue. */
+  --raised: light-dark(#ffffff, #212a2e); /* Menus and dialogs */
+  --hover: light-dark(#f6f6f6, #232d30);
+  --selected: light-dark(#eef5f4, #1b2b2e);
+  --outline: light-dark(#7e8d8b, #68787c); /* The edge of a control, at least 3:1 */
+  --primary-hover: light-dark(#105e56, #76cbbe);
+  --primary-active: light-dark(#10534d, #8ad1c7);
+  --critical-hover: light-dark(#f8edef, #352b30);
+  --shadow: light-dark(rgb(19 33 31 / 0.14), transparent); /* Dark mode shows height with --raised instead */
+
+  /* The picture beside the sign-in form, in palette colours: the sun is dark mode's --accent in both themes. */
+  --scene-sun: #f5b083;
+  --scene-sky: light-dark(#dbe3e1, #162024);
+  --scene-city: light-dark(#13211f, #0e1518);
+
+  --font: 'IBM Plex Sans', 'Noto Sans Bengali', system-ui, sans-serif;
+  --size-caption: 0.75rem;
+  --size-small: 0.8125rem;
+  --size-data: 0.875rem;
+  --size-reading: 1rem;
+  --size-title: 1.25rem;
+  --size-statement: 1.75rem;
+  --size-display: 2.5rem;
+
+  --space-4: 0.25rem;
+  --space-8: 0.5rem;
+  --space-12: 0.75rem;
+  --space-16: 1rem;
+  --space-24: 1.5rem;
+  --space-32: 2rem;
+  --space-48: 3rem;
+  --space-64: 4rem;
+
+  --radius-control: 4px;
+  --radius-float: 6px;
+  --control-height: 2.25rem;
+  --motion: 150ms ease-out;
+
+  /* The space between the page and the edge of the screen. */
+  --gutter: var(--space-16);
+  --page-width: 90rem;
+}
+:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
+
+@media (min-width: 640px) { :root { --gutter: var(--space-24); } }
+@media (min-width: 1180px) { :root { --gutter: var(--space-32); } }
+@media (pointer: coarse) { :root { --control-height: 2.75rem; } }

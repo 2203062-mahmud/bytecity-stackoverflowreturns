@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import StatusText from './StatusText.vue'
 import { timeLeft } from '@/lib/countdown'
 import type { Freeze } from '@/lib/types'
 
@@ -8,5 +9,5 @@ const left = computed(() => timeLeft(props.freeze, props.cityNow))
 </script>
 
 <template>
-  <span v-if="left" class="badge" :class="left.tone">{{ left.text }}</span>
+  <StatusText v-if="left" :value="left" />
 </template>

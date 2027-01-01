@@ -10,6 +10,10 @@ export const NONE = '–'
 export const count = (value: number): string => number.format(value)
 export const taka = (value: number): string => `${number.format(value)} Tk`
 
+/** For arrows on the money map, where a long amount would cover the arrow: 4,300,000 Tk -> "4.3M Tk". */
+export const shortTaka = (value: number): string =>
+  value < 1_000_000 ? taka(value) : `${number.format(Math.round(value / 10_000) / 100)}M Tk`
+
 /** Costs are fractions of a cent, so two decimals would show most of them as zero. */
 export const usd = (value: number): string => `$${value.toFixed(4)}`
 

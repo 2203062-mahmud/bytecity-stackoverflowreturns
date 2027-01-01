@@ -19,8 +19,7 @@ export function useRuns() {
 }
 
 /** The chosen run's city time, or `null` when its clock isn't running. */
-export function useCityNow() {
-  const runs = useRuns()
+export function useCityNow(runs = useRuns()) {
   return computed(() => {
     const { value: chosen } = selectedRunId
     const run = runs.data?.items.find((one) => chosen === null || one.run_id === chosen)

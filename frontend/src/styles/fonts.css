@@ -1,0 +1,11 @@
+/* IBM Plex Sans keeps digits aligned and ids readable. Noto Sans Bengali draws the callers' Bangla. */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('../assets/fonts/ibm-plex-sans-400.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('../assets/fonts/ibm-plex-sans-600.woff2') format('woff2'); }
+@font-face {
+  font-family: 'Noto Sans Bengali'; font-weight: 400; font-display: swap; unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+200C-200D, U+25CC;
+  src: url('../assets/fonts/noto-sans-bengali-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Noto Sans Bengali'; font-weight: 600; font-display: swap; unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+200C-200D, U+25CC;
+  src: url('../assets/fonts/noto-sans-bengali-600.woff2') format('woff2');
+}

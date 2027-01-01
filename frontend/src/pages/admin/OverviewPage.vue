@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DataState from '@/components/DataState.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
+import StatusText from '@/components/StatusText.vue'
 import { useOverview } from '@/composables/useAdmin'
 import { BANK_NAMES, OUTCOME, RUN_STATUS } from '@/lib/domain'
 import { count, dateTime, taka, usd } from '@/lib/format'
@@ -13,7 +13,7 @@ const overview = useOverview()
     <h1>Overview</h1>
     <DataState v-slot="{ data }" :resource="overview" not-found="No run yet. Activity appears here when one starts.">
       <p class="row">
-        <StatusBadge :labels="RUN_STATUS" :value="data.status" />
+        <StatusText :labels="RUN_STATUS" :value="data.status" />
         <span>City time {{ dateTime(data.city_now) }}</span>
       </p>
       <dl class="figures box">
@@ -48,7 +48,7 @@ const overview = useOverview()
         <h2>How cases ended</h2>
         <ul class="row">
           <li v-for="(total, outcome) in data.outcomes" :key="outcome" class="row">
-            <StatusBadge :labels="OUTCOME" :value="outcome" /> {{ count(total) }}
+            <StatusText :labels="OUTCOME" :value="outcome" /> {{ count(total) }}
           </li>
         </ul>
       </section>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import StatusBadge from './StatusBadge.vue'
+import StatusText from './StatusText.vue'
 import TimeLeft from './TimeLeft.vue'
 import { usePanel } from '@/composables/usePanel'
 import { BANK_NAMES, FREEZE_KIND, FREEZE_STATUS, humanise } from '@/lib/domain'
@@ -27,8 +27,8 @@ const { casePath, documentPath } = usePanel()
           <td class="number">{{ taka(freeze.amount) }}</td>
           <td>
             <span class="row">
-              <StatusBadge :labels="FREEZE_STATUS" :value="freeze.status" />
-              <StatusBadge :labels="FREEZE_KIND" :value="freeze.kind" />
+              <StatusText :labels="FREEZE_STATUS" :value="freeze.status" />
+              <StatusText :labels="FREEZE_KIND" :value="freeze.kind" />
             </span>
           </td>
           <td>{{ dateTime(freeze.expires_at) }} <TimeLeft :freeze="freeze" :city-now="cityNow" /></td>

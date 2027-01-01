@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { timeLeft } from '@/lib/countdown'
-import { CARD, drawMoneyMap, type MoneyDrawing } from '@/lib/moneyMap'
-import type { MoneyMap } from '@/lib/types'
+import { nextToEnd, timeLeft } from '@/lib/countdown'
+import { moneyStatement, partsOfTotals, sharesOf } from '@/lib/moneyLine'
+import { CARD, drawMoneyMap, partsOfStop, type MoneyDrawing } from '@/lib/moneyMap'
+import type { Freeze, MoneyMap } from '@/lib/types'
 
 const totals = { stolen: 0, frozen: 0, cashed_out: 0, at_merchants: 0, not_frozen: 0 }
 
@@ -74,6 +75,44 @@ describe('money map', () => {
     const edges = ['gone', 'a'].map((to) => ({ from: 'a', to, transfer: 'TX-1', at: '2027-01-01T23:00:00+06:00', amount: 1, stolen_part: 1 }))
     expect(drawMoneyMap({ nodes: [node], edges, totals })).toMatchObject({ width: CARD.width, height: CARD.height, links: [] })
   })
+
+  it('spreads over the room it gets, but never squeezes the amounts', () => {
+    const map: MoneyMap = {
+      nodes: ['a', 'b', 'c'].map((id) => ({ id, label: id, bank: 'BCB', role: 'RECEIVER', stolen_left: 0, frozen: 0 })),
+      edges: [['a', 'b'], ['b', 'c']].map(([from, to]) => ({ from: from!, to: to!, transfer: 'TX', at: '2027-01-01T23:00:00+06:00', amount: 1, stolen_part: 1 })),
+      totals,
+    }
+    expect(drawMoneyMap(map, 1000).width).toBe(1000)
+    expect(drawMoneyMap(map, 100).width).toBe(3 * CARD.width + 2 * 88)
+    expect(drawMoneyMap(map, 5000).width).toBe(3 * CARD.width + 2 * 280)
+  })
+
+  it('splits what reached an account into held, loose and sent on', () => {
+    const stop = { id: 'a', label: 'a', bank: 'NEON' as const, x: 0, y: 0, received: 90, sent: 30, stolen_left: 60, frozen: 50 }
+    expect(partsOfStop({ ...stop, role: 'RECEIVER' }).map(({ fate, amount }) => [fate, amount])).toEqual([['frozen', 50], ['loose', 10], ['moved', 30]])
+    expect(partsOfStop({ ...stop, role: 'CASH' })).toMatchObject([{ fate: 'cash', amount: 90 }])
+  })
+})
+
+describe('money line', () => {
+  it('keeps one order, leaves out what is zero, and says what nobody has traced', () => {
+    const parts = partsOfTotals({ stolen: 100, frozen: 50, cashed_out: 20, at_merchants: 0, not_frozen: 10 })
+    expect(parts.map(({ text, amount }) => [text, amount])).toEqual([['Frozen', 50], ['Not frozen', 10], ['Cashed out', 20], ['Not traced yet', 20]])
+  })
+
+  it('gives shares that add up to 100', () => {
+    expect(sharesOf([50000, 15000, 20000])).toEqual([59, 18, 23])
+    expect(sharesOf([1, 1, 1])).toEqual([34, 33, 33])
+    expect(sharesOf([0, 0])).toEqual([0, 0])
+  })
+
+  it.each([
+    [{ stolen: 85000, frozen: 50000 }, false, '50,000 of 85,000 Tk is frozen'],
+    [{ stolen: 85000, frozen: 85000 }, true, 'All 85,000 Tk is frozen'],
+    [{ stolen: 85000, frozen: 0 }, false, 'None of 85,000 Tk is frozen'],
+    [{ stolen: 0, frozen: 0 }, false, 'No stolen money found so far'],
+    [{ stolen: 0, frozen: 0 }, true, 'No stolen money was found'],
+  ])('%o', (money, isClosed, text) => expect(moneyStatement(money, isClosed)).toBe(text))
 })
 
 describe('time left on a freeze', () => {
@@ -81,11 +120,18 @@ describe('time left on a freeze', () => {
     timeLeft({ status, expires_at: '2027-01-01T23:48:00+06:00' }, now && `2027-01-01T${now}+06:00`)
 
   it.each([
-    ['23:24:00', '24 min left', 'warn'],
-    ['23:38:30', '9 min left', 'bad'],
-    ['23:47:30', 'Less than 1 min left', 'bad'],
+    ['23:24:00', '24 min left', 'muted'],
+    ['23:38:30', '9 min left', 'soon'],
+    ['23:47:30', 'Less than 1 min left', 'soon'],
     ['23:48:00', 'Time is up', 'bad'],
   ])('at %s', (now, text, tone) => expect(left(now)).toEqual({ text, tone }))
+
+  it('finds the freeze that ends first', () => {
+    const freezes = [['late', '23:50'], ['first', '23:45'], ['released', '23:41']].map(([freeze_id, time]) => ({
+      freeze_id, status: freeze_id === 'released' ? 'RELEASED' : 'ACTIVE', expires_at: `2027-01-01T${time}:00+06:00`,
+    })) as Freeze[]
+    expect(nextToEnd(freezes, '2027-01-01T23:40:00+06:00')?.freeze_id).toBe('first')
+  })
 
   it('says nothing when nothing is running out', () => {
     expect(left(null)).toBeNull()

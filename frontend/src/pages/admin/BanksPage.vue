@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import DataState from '@/components/DataState.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
+import StatusText from '@/components/StatusText.vue'
 import { useBankAccess } from '@/composables/useAdmin'
 import { OFFICER_STATUS, PORTAL_STATUS } from '@/lib/domain'
 import { count, dateTime } from '@/lib/format'
@@ -28,7 +28,7 @@ function confirmSuspend({ bank, name }: BankAccess) {
         <div class="row spread">
           <div class="row">
             <h2>{{ bank.name }}</h2>
-            <StatusBadge :labels="PORTAL_STATUS" :value="bank.portal_status" />
+            <StatusText :labels="PORTAL_STATUS" :value="bank.portal_status" />
             <span class="soft">
               {{ bank.connected_in_latest_run ? 'Connected in the latest run' : 'Not connected in the latest run' }},
               {{ count(bank.open_cases) }} open cases, {{ count(bank.active_freezes) }} active freezes
@@ -48,7 +48,7 @@ function confirmSuspend({ bank, name }: BankAccess) {
                 <td>{{ officer.name }}</td>
                 <td>{{ officer.email }}</td>
                 <td>{{ dateTime(officer.created_at_real) }}</td>
-                <td><StatusBadge :labels="OFFICER_STATUS" :value="officer.status" /></td>
+                <td><StatusText :labels="OFFICER_STATUS" :value="officer.status" /></td>
                 <td>
                   <span class="row">
                     <button v-if="officer.status !== 'APPROVED'" type="button" :disabled="busy" @click="approve.run(officer.officer_id)">

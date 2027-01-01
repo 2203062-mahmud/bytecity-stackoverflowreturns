@@ -2,7 +2,7 @@
 import DataState from '@/components/DataState.vue'
 import FilterSelect from '@/components/FilterSelect.vue'
 import ListPager from '@/components/ListPager.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
+import StatusText from '@/components/StatusText.vue'
 import { useCases } from '@/composables/useCases'
 import { useListQuery } from '@/composables/useListQuery'
 import { usePanel } from '@/composables/usePanel'
@@ -44,12 +44,12 @@ const bankOptions: Record<string, Label> = Object.fromEntries(
                 <p class="soft">{{ labelOf(CASE_KIND, item.kind).text }}</p>
               </td>
               <td>
-                <span class="row"><StatusBadge v-for="flag in item.attention" :key="flag" :labels="ATTENTION" :value="flag" /></span>
+                <span class="row"><StatusText v-for="flag in item.attention" :key="flag" :labels="ATTENTION" :value="flag" /></span>
                 <p>{{ item.attention_reason }}</p>
               </td>
               <td>
-                <StatusBadge v-if="item.outcome" :labels="OUTCOME" :value="item.outcome" />
-                <StatusBadge v-else :labels="CASE_STATE" :value="item.state" />
+                <StatusText v-if="item.outcome" :labels="OUTCOME" :value="item.outcome" />
+                <StatusText v-else :labels="CASE_STATE" :value="item.state" />
               </td>
               <td>{{ item.banks_involved.map((bank) => BANK_NAMES[bank]).join(', ') }}</td>
               <td class="number">{{ taka(item.amount_stolen) }}</td>

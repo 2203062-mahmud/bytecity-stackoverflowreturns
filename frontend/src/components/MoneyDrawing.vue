@@ -1,36 +1,19 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
-import { BANK_NAMES, type Label } from '@/lib/domain'
-import { taka } from '@/lib/format'
-import { ARROW_HEAD, CARD, drawMoneyMap, type PlacedNode } from '@/lib/moneyMap'
-import type { MoneyMap } from '@/lib/types'
+import { useId } from 'vue'
+import MoneyStop from './MoneyStop.vue'
+import { shortTaka } from '@/lib/format'
+import { ARROW_HEAD, CARD, type MoneyDrawing, type PlacedNode } from '@/lib/moneyMap'
 
-const props = defineProps<{ map: MoneyMap }>()
-const drawing = computed(() => drawMoneyMap(props.map))
+defineProps<{ drawing: MoneyDrawing; isScrolled: boolean }>()
 const arrowId = useId()
-
-/** What happened to the stolen money at this stop. */
-function linesOf(node: PlacedNode): Label[] {
-  if (node.role === 'CASH') return [{ text: `${taka(node.received)} taken out`, tone: 'bad' }]
-  if (node.role === 'VICTIM') return [{ text: `${taka(node.sent)} stolen`, tone: 'muted' }]
-  if (node.role === 'MERCHANT') return [{ text: taka(node.received), tone: 'muted' }, { text: 'Honest shop', tone: 'muted' }]
-  const notFrozen = node.stolen_left - node.frozen
-  const lines: Label[] = []
-  if (node.frozen > 0) lines.push({ text: `${taka(node.frozen)} frozen`, tone: 'good' })
-  if (notFrozen > 0) lines.push({ text: `${taka(notFrozen)} not frozen`, tone: 'warn' })
-  return lines.length ? lines : [{ text: 'Nothing left here', tone: 'muted' }]
-}
-const box = ({ x, y }: PlacedNode) => ({ left: `${x}px`, top: `${y}px`, width: `${CARD.width}px`, height: `${CARD.height}px` })
+const place = ({ x, y }: PlacedNode) => ({ left: `${x}px`, top: `${y}px`, width: `${CARD.width}px` })
 </script>
 
 <template>
-  <div class="scroll" tabindex="0" role="group" aria-label="Money map">
+  <div class="window" :tabindex="isScrolled ? 0 : undefined" role="group" aria-label="Money map">
     <div class="money-map" :style="{ width: `${drawing.width}px`, height: `${drawing.height}px` }">
       <svg :width="drawing.width" :height="drawing.height" aria-hidden="true">
-        <marker
-          :id="arrowId" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 10 16"
-          refY="8" :markerWidth="ARROW_HEAD" markerHeight="16"
-        >
+        <marker :id="arrowId" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 10 16" refY="8" :markerWidth="ARROW_HEAD" markerHeight="16">
           <path d="M 0 0 L 10 8 L 0 16 Z" />
         </marker>
         <path
@@ -39,18 +22,25 @@ const box = ({ x, y }: PlacedNode) => ({ left: `${x}px`, top: `${y}px`, width: `
         />
       </svg>
       <ul>
-        <li v-for="node in drawing.nodes" :key="node.id" :class="linesOf(node).at(-1)?.tone" :style="box(node)">
-          <strong>{{ node.bank ? BANK_NAMES[node.bank] : node.label }}</strong>
-          <span v-if="node.bank" class="soft">{{ node.label }}</span>
-          <span v-for="line in linesOf(node)" :key="line.text" class="line" :class="line.tone">{{ line.text }}</span>
-        </li>
+        <li v-for="node in drawing.nodes" :key="node.id" :style="place(node)"><MoneyStop :node="node" /></li>
       </ul>
       <p
         v-for="link in drawing.links" :key="`${link.from} ${link.to}`" class="amount"
         :style="{ left: `${link.label.x}px`, top: `${link.label.y}px` }"
       >
-        {{ taka(link.amount) }}
+        {{ shortTaka(link.amount) }}
       </p>
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The space above is for the amounts over the first row of arrows. */
+.window { overflow-x: auto; padding-top: var(--space-24); }
+.money-map { position: relative; }
+svg { position: absolute; inset: 0; overflow: visible; }
+.arrow { fill: none; stroke: var(--outline); }
+marker { fill: var(--outline); }
+li { position: absolute; }
+.amount { position: absolute; translate: -50% -50%; padding-inline: var(--space-4); background: var(--bg); font-size: var(--size-small); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+</style>
