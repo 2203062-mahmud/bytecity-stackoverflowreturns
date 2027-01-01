@@ -8,11 +8,12 @@ export interface RunClock {
 }
 
 /** Where a run stands at this city time. */
-export function clockOf(run: Pick<Run, 'starts_at' | 'ends_at' | 'status'>, cityNow: string): RunClock {
+export function clockOf(run: Pick<Run, 'starts_at' | 'ends_at' | 'status'>, cityNow: string | null): RunClock {
+  if (run.status === 'ENDED') return { state: 'over', progress: 1, minutesLeft: 0 }
+  if (!run.starts_at || !run.ends_at || !cityNow) return { state: 'before', progress: 0, minutesLeft: 0 }
   const start = Date.parse(run.starts_at)
   const end = Date.parse(run.ends_at)
   const now = Date.parse(cityNow)
-  if (run.status === 'ENDED') return { state: 'over', progress: 1, minutesLeft: 0 }
   return {
     state: run.status === 'JOINING' ? 'before' : 'running',
     progress: Math.min(1, Math.max(0, (now - start) / (end - start || 1))),

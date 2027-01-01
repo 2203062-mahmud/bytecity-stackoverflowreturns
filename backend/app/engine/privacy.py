@@ -2,8 +2,9 @@
 
 import re
 
+from app.phones import PHONE
+
 ACCOUNT = re.compile(r"\b(?:BC|DW|NB|OH|SK)-\d+\b")
-PHONE = re.compile(r"(?:\+?88)?01[\dXx-]{8,}")
 AMOUNT = re.compile(r"\b\d{1,3}(?:,\d{3})+\s*Tk\b|\b\d{4,}\s*Tk\b", re.IGNORECASE)
 
 SAFE = {

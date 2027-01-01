@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.city.errors import CityError, OutcomeUnknownError
 from app.city.rate_limit import Priority
@@ -36,7 +37,7 @@ from app.engine.clock import CLOSING_WINDOW, RENEW_BEFORE, city_clock
 from app.engine.files import read_attachments
 from app.engine.handlers import Services
 from app.engine.judgement import Judgement, judge_account
-from app.engine.llm_log import bind_case
+from app.engine.llm_cost import give_to_case, with_cost
 from app.engine.privacy import safe_reply
 from app.engine.questions import answer_from_documents
 from app.engine.triage import (
@@ -45,7 +46,7 @@ from app.engine.triage import (
     looks_like_theft,
     reply_language,
 )
-from app.investigate.ledger import merge_holdings, share_remaining, trace
+from app.investigate.ledger import Holding, merge_holdings, share_remaining, trace
 from app.investigate.signals import AccountFacts
 from app.llm.contract import (
     ClosingInput,
@@ -87,7 +88,7 @@ THEFT_STORIES = {
 
 async def handle_message(services: Services, event) -> None:
     payload = event.payload
-    understanding = await _understand(services, payload)
+    understanding = await _understand(services, event.run_id, payload)
     transfer = None
     if payload.get("transfer_ref"):
         transfer = await _transfer(
@@ -344,7 +345,6 @@ async def handle_freeze_lapsed(services: Services, event) -> None:
 
 
 async def _investigate(services: Services, case: Case, transfer: dict, at: datetime) -> None:
-    bind_case(case.id)
     transfers = await _stolen_transfers(services, case, transfer)
     holdings = await _follow_all(services, case, transfers)
     stolen = sum(item["amount"] for item in transfers)
@@ -354,23 +354,7 @@ async def _investigate(services: Services, case: Case, transfer: dict, at: datet
         stored.amount_stolen = stolen
         stored.transfer_ref = transfers[0]["ref"]
         stored.state = "INVESTIGATING"
-        await session.execute(MoneyFlow.__table__.delete().where(MoneyFlow.case_id == case.id))
-        for holding in holdings.values():
-            if holding.account_id in victims:
-                continue
-            session.add(
-                MoneyFlow(
-                    run_id=case.run_id,
-                    case_id=case.id,
-                    account_id=holding.account_id,
-                    bank=holding.bank,
-                    received=holding.received,
-                    left=holding.left_here,
-                    arrived_at=holding.arrived_at or at,
-                    traces=holding.traces,
-                    role="RECEIVER",
-                )
-            )
+        await _save_trail(session, case, victims, holdings)
     await _share_accounts(services, case)
     if not case.asked_how:
         await _ask(services, case, "HOW_IT_HAPPENED")
@@ -386,7 +370,6 @@ async def continue_case(
 async def _continue(
     services: Services, case_id: uuid.UUID, at: datetime, *, closing: bool = False
 ) -> None:
-    bind_case(case_id)
     async with services.sessions() as session:
         case = await session.get_one(Case, case_id)
         if case.state == "CLOSED":
@@ -663,24 +646,31 @@ async def _refresh_trail(services: Services, case: Case) -> None:
     async with services.sessions.begin() as session:
         stored = await session.get_one(Case, case.id)
         stored.amount_stolen = sum(item["amount"] for item in transfers)
-        await session.execute(MoneyFlow.__table__.delete().where(MoneyFlow.case_id == case.id))
-        for holding in holdings.values():
-            if holding.account_id in victims:
-                continue
-            session.add(
-                MoneyFlow(
-                    run_id=case.run_id,
-                    case_id=case.id,
-                    account_id=holding.account_id,
-                    bank=holding.bank,
-                    received=holding.received,
-                    left=holding.left_here,
-                    arrived_at=holding.arrived_at or seen.at,
-                    traces=holding.traces,
-                    role="RECEIVER",
-                )
-            )
+        await _save_trail(session, case, victims, holdings)
     await _share_accounts(services, case)
+
+
+async def _save_trail(
+    session: AsyncSession, case: Case, victims: set[str], holdings: dict[str, Holding]
+) -> None:
+    """Replace what we knew about this case's money with the newest trace."""
+    await session.execute(MoneyFlow.__table__.delete().where(MoneyFlow.case_id == case.id))
+    session.add_all(
+        MoneyFlow(
+            run_id=case.run_id,
+            case_id=case.id,
+            account_id=holding.account_id,
+            bank=holding.bank,
+            received=holding.received,
+            left=holding.left_here,
+            arrived_at=holding.arrived_at or datetime.now(UTC),
+            traces=holding.traces,
+            role="RECEIVER",
+            sent_on=[hop.as_record() for hop in holding.outgoing],
+        )
+        for holding in holdings.values()
+        if holding.account_id not in victims
+    )
 
 
 async def _follow(services: Services, case: Case, transfer: dict) -> dict:
@@ -817,11 +807,12 @@ async def _open_case(services, event, payload, understanding, transfer) -> Case:
                 understanding=understanding.model_dump(mode="json"),
             )
         )
+        await give_to_case(session, event.run_id, payload["id"], case_id)
         case = await session.get_one(Case, case_id)
     return case
 
 
-async def _understand(services: Services, payload: dict):
+async def _understand(services: Services, run_id: uuid.UUID, payload: dict):
     message = MessageInput(
         text=payload["text"],
         bank=payload["bank"],
@@ -830,7 +821,9 @@ async def _understand(services: Services, payload: dict):
         sent_at=datetime.fromisoformat(payload["at"]),
     )
     try:
-        return (await services.llm.understand_message(message)).output
+        answer = services.llm.understand_message(message)
+        result = await with_cost(services, answer, run_id=run_id, message_id=payload["id"])
+        return result.output
     except LLMUnavailableError:
         return (await FallbackLLMService().understand_message(message)).output
 
@@ -978,7 +971,8 @@ async def _close(
         next_steps=NEXT_STEPS.get(outcome, []),
     )
     try:
-        texts = (await services.llm.write_closing(closing)).output
+        answer = services.llm.write_closing(closing)
+        texts = (await with_cost(services, answer, run_id=case.run_id, case_id=case.id)).output
     except LLMUnavailableError:
         # The stand-in can't translate next steps. Its own text sends the caller to the bank.
         closing = closing.model_copy(update={"next_steps": []})
@@ -1099,6 +1093,7 @@ async def _decide(
                 signals=[s.model_dump(mode="json") for s in judgement.signals],
                 unsure=judgement.unsure,
                 decided_by=judgement.decided_by,
+                corrections_used=judgement.correction_ids,
             )
         )
 

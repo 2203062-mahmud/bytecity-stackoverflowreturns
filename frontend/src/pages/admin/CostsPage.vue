@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AppCard from '@/components/AppCard.vue'
 import DataState from '@/components/DataState.vue'
+import DataTable, { type Column } from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import ListSkeleton from '@/components/ListSkeleton.vue'
 import PageBand from '@/components/PageBand.vue'
 import ShareBar from '@/components/ShareBar.vue'
 import { useCosts } from '@/composables/useAdmin'
@@ -25,50 +26,44 @@ const parts = computed(() => {
   return all.map((part, index) => ({ ...part, share: shares[index]! }))
 })
 const byCase = computed(() => [...(costs.data?.by_case ?? [])].sort((a, b) => b.cost_usd - a.cost_usd))
+const CASE_COLUMNS: Column[] = [{ key: 'case', label: 'Case', narrow: 'title' }, { key: 'calls', label: 'Calls', align: 'end' }, { key: 'cost', label: 'Cost', width: '55%', narrow: 'line' }]
+const MODEL_COLUMNS: Column[] = [{ key: 'model', label: 'Model', width: '65%', narrow: 'title' }, { key: 'cost', label: 'Cost', narrow: 'line' }]
 const most = (values: number[]) => Math.max(0, ...values)
 </script>
 
 <template>
-  <div>
-    <PageBand title="AI cost" note="Estimated from the number of tokens in this run.">
-      <div v-if="costs.data" class="total">
-        <p class="hero">{{ usd(costs.data.total_usd) }}</p>
-        <div class="bar" aria-hidden="true"><span v-for="part in parts.filter((one) => one.amount > 0)" :key="part.key" :class="part.key" :style="{ flexGrow: part.share || 1 }" /></div>
-        <dl>
-          <div v-for="part in parts" :key="part.key"><dt><i :class="part.key" />{{ part.text }}</dt><dd>{{ usd(part.amount) }} <span class="muted">{{ part.share }}%</span></dd></div>
-        </dl>
-      </div>
+  <div class="on-board">
+    <PageBand title="AI cost" note="Estimated from the number of tokens in this run." lap>
+      <template v-if="costs.data" #actions>
+        <div class="total"><p class="sum">{{ usd(costs.data.total_usd) }}</p><p class="muted">spent so far</p></div>
+      </template>
     </PageBand>
     <DataState :resource="costs" edge>
-      <template #loading><ListSkeleton /></template>
+      <template #loading><div class="cards"><AppCard v-for="title in ['By case', 'By model']" :key="title" :title="title"><DataTable :label="title" :columns="CASE_COLUMNS" :rows="[]" :row-key="String" loading /></AppCard></div></template>
       <template #missing><EmptyState title="No run yet" text="Costs appear here as soon as the city starts a run." /></template>
       <template #default="{ data }">
-        <div class="panes">
-          <section>
-            <h2>By case</h2>
+        <div class="cards">
+          <AppCard class="split" title="What it was spent on">
+            <div class="bar" aria-hidden="true"><span v-for="part in parts.filter((one) => one.amount > 0)" :key="part.key" :class="part.key" :style="{ flexGrow: part.share || 1 }" /></div>
+            <dl>
+              <div v-for="part in parts" :key="part.key"><dt><i :class="part.key" />{{ part.text }}</dt><dd>{{ usd(part.amount) }} <span class="muted">{{ part.share }}%</span></dd></div>
+            </dl>
+          </AppCard>
+          <AppCard title="By case" to="/admin/cases" action="All cases">
             <p v-if="!byCase.length" class="muted none">No case has used the AI yet.</p>
-            <table v-else class="sheet">
-              <thead><tr><th>Case</th><th class="number">Calls</th><th>Cost</th></tr></thead>
-              <tbody>
-                <tr v-for="row in byCase" :key="row.case_id">
-                  <td class="id"><RouterLink class="row-link" :to="casePath(row.case_id)">{{ row.city_case_id }}</RouterLink></td>
-                  <td class="number">{{ count(row.calls) }}<span class="on-phone muted"> calls</span></td>
-                  <td class="cost">{{ usd(row.cost_usd) }}<ShareBar :value="row.cost_usd" :max="most(byCase.map((one) => one.cost_usd))" /></td>
-                </tr>
-              </tbody>
-            </table>
-          </section>
-          <section>
-            <h2>By model</h2>
+            <DataTable v-else label="Cost by case" :columns="CASE_COLUMNS" :rows="byCase" :row-key="(row) => row.case_id" :row-link="(row) => ({ to: casePath(row.case_id), text: `Open case ${row.city_case_id}` })">
+              <template #cell-case="{ row }"><strong>{{ row.city_case_id }}</strong></template>
+              <template #cell-calls="{ row }"><span>{{ count(row.calls) }}</span></template>
+              <template #cell-cost="{ row }"><strong>{{ usd(row.cost_usd) }}</strong><ShareBar :value="row.cost_usd" :max="most(byCase.map((one) => one.cost_usd))" /></template>
+            </DataTable>
+          </AppCard>
+          <AppCard title="By model">
             <p v-if="!data.by_model.length" class="muted none">No model has been called yet.</p>
-            <ul v-else>
-              <li v-for="row in data.by_model" :key="row.model">
-                <p class="model"><strong>{{ row.model }}</strong><strong>{{ usd(row.cost_usd) }}</strong></p>
-                <ShareBar :value="row.cost_usd" :max="data.total_usd" />
-                <p class="muted">{{ count(row.calls) }} calls, {{ count(row.input_tokens) }} tokens in, {{ count(row.output_tokens) }} tokens out</p>
-              </li>
-            </ul>
-          </section>
+            <DataTable v-else label="Cost by model" :columns="MODEL_COLUMNS" :rows="data.by_model" :row-key="(row) => row.model">
+              <template #cell-model="{ row }"><strong class="model">{{ row.model }}</strong><p class="muted">{{ count(row.calls) }} calls, {{ count(row.input_tokens) }} tokens in, {{ count(row.output_tokens) }} out</p></template>
+              <template #cell-cost="{ row }"><strong>{{ usd(row.cost_usd) }}</strong><ShareBar :value="row.cost_usd" :max="data.total_usd" /></template>
+            </DataTable>
+          </AppCard>
         </div>
       </template>
     </DataState>
@@ -76,34 +71,26 @@ const most = (values: number[]) => Math.max(0, ...values)
 </template>
 
 <style scoped>
-.total { display: grid; gap: var(--space-16); }
-.hero { font-size: var(--size-hero); font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.bar { display: flex; gap: 2px; height: 28px; }
+.total { text-align: right; }
+.sum { font-size: var(--size-statement); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.split { grid-column: 1 / -1; }
+.bar { display: flex; gap: 2px; height: 16px; margin-inline: 1.5rem; }
 .bar > span { flex: 0 1 0%; min-width: 6px; }
+.bar > :first-child { border-radius: 4px 0 0 4px; }
+.bar > :last-child { border-radius: 0 4px 4px 0; }
 .cases { background: var(--primary); }
 .shared { background: var(--muted); }
 .other { background: var(--outline); }
-dl { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-32); }
+dl { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: var(--space-16); border-top: 1px solid var(--border); }
+dl > div { padding: var(--space-16) 1.5rem; }
+dl > div + div { border-left: 1px solid var(--border); }
 dt { display: flex; align-items: center; gap: var(--space-8); color: var(--muted); font-size: var(--size-small); }
-dt i { width: 12px; height: 12px; }
-dd { font-size: var(--size-reading); font-weight: 600; }
+dt i { width: 12px; height: 12px; border-radius: 3px; }
+dd { font-size: var(--size-title); font-weight: 600; }
 dd .muted { font-size: var(--size-small); font-weight: 400; }
-.panes { display: grid; grid-template-columns: 1fr 1fr; }
-section { padding-top: var(--space-24); }
-section + section { border-left: 1px solid var(--border); }
-h2, .none { padding-inline: var(--gutter); }
-h2 { margin-bottom: var(--space-8); }
-.sheet .cost { width: 50%; font-weight: 600; font-variant-numeric: tabular-nums; }
-li { display: grid; gap: var(--space-4); padding: var(--space-16) var(--gutter); border-bottom: 1px solid var(--border); }
-.model { display: flex; justify-content: space-between; gap: var(--space-16); overflow-wrap: anywhere; }
-.on-phone { display: none; }
-@container page (max-width: 899px) {
-  .panes { grid-template-columns: 1fr; }
-  section + section { border-left: 0; }
-}
-@container page (max-width: 899px) {
-  .panes tr { grid-template-columns: 1fr auto; }
-  .sheet .cost { grid-column: 1 / -1; width: auto; }
-  .on-phone { display: inline; }
-}
+.cards { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 1.25rem; margin-top: -2.5rem; padding: 0 1.25rem 1.25rem; }
+.none { padding: 0 1.5rem var(--space-24); }
+.model { overflow-wrap: anywhere; }
+@container page (max-width: 899px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+@container page (max-width: 719px) { .cards { gap: var(--space-12); padding: 0 var(--space-12) var(--space-12); } .total { text-align: left; } dl { grid-template-columns: 1fr; } dl > div { display: flex; justify-content: space-between; align-items: center; padding-block: var(--space-8); } dl > div + div { border-top: 1px solid var(--border); border-left: 0; } dd { font-size: var(--size-data); } }
 </style>

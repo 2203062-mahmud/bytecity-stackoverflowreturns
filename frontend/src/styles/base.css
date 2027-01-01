@@ -21,14 +21,14 @@ a:active { color: var(--primary-active); }
 main:focus-visible { outline: 0; }
 
 /* Controls */
-button, input, select, textarea { font: inherit; color: inherit; }
-button, select, input:not([type='radio'], [type='checkbox']), textarea {
+button, input, textarea { font: inherit; color: inherit; }
+button, input:not([type='radio'], [type='checkbox']), textarea {
   min-height: var(--control-height); padding: var(--space-4) var(--space-12);
   background-color: var(--surface); border: 1px solid var(--outline); border-radius: var(--radius-control);
   transition: background-color var(--motion), border-color var(--motion);
 }
 button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); font-weight: 600; white-space: nowrap; cursor: pointer; }
-button:hover:enabled, select:hover:enabled { background-color: var(--hover); }
+button:hover:enabled { background-color: var(--hover); }
 button:active:enabled { background-color: var(--selected); }
 button.primary { background-color: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 button.primary:hover:enabled { background-color: var(--primary-hover); border-color: var(--primary-hover); }
@@ -39,19 +39,12 @@ button.icon-only { width: var(--control-height); padding: 0; }
 button.destructive { background-color: var(--critical); border-color: var(--critical); color: var(--surface); }
 button.destructive:hover:enabled { background-color: color-mix(in srgb, var(--critical), var(--text) 18%); }
 button.danger:hover:enabled { background-color: var(--critical-hover); }
-button:disabled, button.primary:disabled, select:disabled, input:disabled, textarea:disabled {
+button:disabled, button.primary:disabled, input:disabled, textarea:disabled {
   background-color: transparent; border-color: var(--border); color: var(--muted); cursor: not-allowed;
-}
-select {
-  appearance: none; padding-right: var(--space-32); text-overflow: ellipsis;
-  /* The two strokes of a chevron, drawn here because a select can't hold an icon */
-  --stroke: transparent calc(50% - 1px), var(--muted) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 1px);
-  background-image: linear-gradient(45deg, var(--stroke)), linear-gradient(-45deg, var(--stroke));
-  background-position: right 17px center, right 12px center; background-size: 5px 5px; background-repeat: no-repeat;
 }
 textarea { width: 100%; min-height: 6rem; padding-block: var(--space-8); resize: vertical; }
 input[type='radio'], input[type='checkbox'] { accent-color: var(--primary); }
-:is(input, select, textarea)[aria-invalid='true'] { border-color: var(--critical); }
+:is(input, button, textarea)[aria-invalid='true'] { border-color: var(--critical); }
 
 /* A label with its control below it, and help below that */
 .field { display: grid; gap: var(--space-4); font-weight: 600; }
@@ -65,33 +58,13 @@ summary::before { content: ''; width: 6px; height: 6px; margin-inline: 1px 2px; 
 details[open] > summary::before { rotate: 45deg; }
 summary:hover { color: var(--primary-hover); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 
-/* Tables are ruled, never boxed */
-table { width: 100%; border-collapse: collapse; }
-th, td { padding: var(--space-8) var(--space-16) var(--space-8) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
-th:last-child, td:last-child { padding-right: 0; }
-th { color: var(--muted); font-size: var(--size-small); font-weight: 400; white-space: nowrap; }
-.number { text-align: right; white-space: nowrap; }
-
-/* A list that fills its pane from edge to edge. On a phone each row becomes a small block, and the page says how. */
-.sheet th, .sheet td { padding: var(--space-12) var(--space-16); }
-.sheet :is(th, td):first-child { padding-left: var(--gutter); }
-.sheet :is(th, td):last-child { padding-right: var(--gutter); }
-.sheet thead th { position: sticky; z-index: 2; top: 0; padding-block: var(--space-8); background: var(--page); border: 0; box-shadow: inset 0 -1px var(--border); }
-.sheet tbody tr { position: relative; transition: background-color var(--motion); }
-.sheet tbody tr:hover { background: var(--inset); }
-/* The link of a row covers all of it. Anything else to click in the row sits above that. */
-.row-link { color: var(--text); font-weight: 600; text-decoration: none; }
+/* The link of a table row covers all of it. Anything else to click in the row sits above that. */
 .row-link::after { content: ''; position: absolute; inset: 0; }
 .row-link:focus-visible { outline: 0; }
 .row-link:focus-visible::after { outline: 2px solid var(--primary); outline-offset: -2px; }
-tr:hover .row-link { color: var(--primary); }
 .above { position: relative; z-index: 1; }
-@container page (max-width: 899px) {
-  .sheet, .sheet tbody { display: block; }
-  .sheet thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .sheet tbody tr { display: grid; gap: var(--space-4) var(--space-16); padding: var(--space-16) var(--gutter); border-bottom: 1px solid var(--border); }
-  .sheet tbody td, .sheet tbody td:first-child, .sheet tbody td:last-child { padding: 0; border: 0; }
-}
+/* Pages whose content is on cards */
+.on-board { background: var(--bg); }
 
 /* Small helpers */
 .muted, .soft { color: var(--muted); }

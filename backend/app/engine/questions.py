@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.db.models import Document, Notice, Run
 from app.engine.clock import city_clock
 from app.engine.handlers import Services
+from app.engine.llm_cost import with_cost
 from app.llm.contract import Language, LLMUnavailableError, QuestionInput, Source, SourceKind
 from app.rules.force import LibraryDocument, in_force
 
@@ -49,7 +50,14 @@ async def answer_from_documents(services: Services, run_id, payload: dict, langu
         sources=sources,
     )
     try:
-        answer = (await services.llm.answer_question(asked)).output
+        answer = (
+            await with_cost(
+                services,
+                services.llm.answer_question(asked),
+                run_id=run_id,
+                message_id=payload.get("id"),
+            )
+        ).output
         if answer.found and answer.message:
             return answer.message
     except (LLMUnavailableError, ValueError):

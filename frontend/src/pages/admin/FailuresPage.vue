@@ -1,69 +1,53 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import DataState from '@/components/DataState.vue'
+import BankMarks from '@/components/BankMarks.vue'
+import type { Column } from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import FilterTabs from '@/components/FilterTabs.vue'
-import ListPager from '@/components/ListPager.vue'
-import ListSkeleton from '@/components/ListSkeleton.vue'
+import FilterBar from '@/components/FilterBar.vue'
+import FilterSelect from '@/components/FilterSelect.vue'
 import PageBand from '@/components/PageBand.vue'
 import StatusText from '@/components/StatusText.vue'
+import TableCard from '@/components/TableCard.vue'
 import { useFailures } from '@/composables/useAdmin'
 import { useListQuery } from '@/composables/useListQuery'
 import { usePanel } from '@/composables/usePanel'
 import type { FailureFilters } from '@/lib/api'
-import { BANK_NAMES, FAILURE_TYPE, labelOf } from '@/lib/domain'
-import { NONE, count, timeOnly } from '@/lib/format'
+import { FAILURE_TYPE, labelOf } from '@/lib/domain'
+import { timeOnly } from '@/lib/format'
+import type { Failure } from '@/lib/types'
 
 const { filters, params, setFilter, setOffset } = useListQuery<FailureFilters>(['type'])
 const failures = useFailures(params)
 const { casePath } = usePanel()
-const note = computed(() => {
-  const total = failures.data?.total
-  return total === undefined ? '\u00a0' : `${count(total)} ${total === 1 ? 'failure' : 'failures'} ${filters.value.type ? 'of this kind' : 'in this run'}`
-})
+
+const COLUMNS: Column[] = [
+  { key: 'what', label: 'What happened', width: '34%', narrow: 'title' },
+  { key: 'solved', label: 'Solved?', narrow: 'corner' },
+  { key: 'recovery', label: 'How', width: '28%' },
+  { key: 'bank', label: 'Bank' },
+  { key: 'time', label: 'Time', align: 'end' },
+]
+const linkOf = (failure: Failure) => (failure.case_id ? { to: casePath(failure.case_id), text: 'Open the case of this failure' } : null)
 </script>
 
 <template>
-  <div>
-    <PageBand title="Failures" :note="note">
-      <template #tools><FilterTabs name="Type" :options="FAILURE_TYPE" :value="filters.type" @change="setFilter('type', $event)" /></template>
-    </PageBand>
-    <DataState :resource="failures" edge :is-empty="(page) => page.total === 0">
-      <template #loading><ListSkeleton /></template>
+  <div class="on-board">
+    <PageBand title="Failures" note="What broke in this run, and how the system dealt with it." lap />
+    <TableCard label="Failures" :resource="failures" :columns="COLUMNS" :row-key="(failure) => failure.id" :row-link="linkOf" :noun="['failure', 'failures']" @move="setOffset">
+      <template #filters>
+        <FilterBar :is-filtered="!!filters.type" @clear="setFilter('type', '')">
+          <FilterSelect name="Kind" :options="FAILURE_TYPE" :value="filters.type" @change="setFilter('type', $event)" />
+        </FilterBar>
+      </template>
       <template #empty>
-        <EmptyState v-if="filters.type" title="No failure of this kind"><button type="button" @click="setFilter('type', '')">Show all failures</button></EmptyState>
+        <EmptyState v-if="filters.type" title="No failure of this kind" text="Choose another kind, or clear the filter." />
         <EmptyState v-else title="Nothing has failed" text="If a bank doesn't answer or the AI breaks down, you see here what happened and how it was solved." />
       </template>
-      <template #default="{ data }">
-        <table class="sheet" role="table">
-          <thead role="rowgroup">
-            <tr role="row"><th role="columnheader">Time</th><th role="columnheader">What happened</th><th role="columnheader">Bank</th><th role="columnheader">Solved?</th><th role="columnheader">Case</th></tr>
-          </thead>
-          <tbody role="rowgroup">
-            <tr v-for="failure in data.items" :key="failure.id" role="row">
-              <td role="cell" class="time muted">{{ timeOnly(failure.at) }}</td>
-              <td role="cell" class="what"><strong>{{ failure.summary }}</strong><p class="muted">{{ labelOf(FAILURE_TYPE, failure.type).text }}</p></td>
-              <td role="cell" class="bank">{{ failure.bank ? BANK_NAMES[failure.bank] : NONE }}</td>
-              <td role="cell" class="solved">
-                <StatusText :value="failure.recovered ? { text: 'Solved', tone: 'good' } : { text: 'Not solved', tone: 'bad' }" />
-                <p v-if="failure.recovery" class="muted">{{ failure.recovery }}</p>
-              </td>
-              <td role="cell" class="case"><RouterLink v-if="failure.case_id" class="row-link" :to="casePath(failure.case_id)">Open case</RouterLink><span v-else class="muted">No case</span></td>
-            </tr>
-          </tbody>
-        </table>
-        <ListPager v-bind="{ total: data.total, limit: data.limit, offset: data.offset }" @move="setOffset" />
-      </template>
-    </DataState>
+
+      <template #cell-what="{ row }"><strong>{{ row.summary }}</strong><p class="muted">{{ labelOf(FAILURE_TYPE, row.type).text }}</p></template>
+      <template #cell-solved="{ row }"><StatusText chip :value="row.recovered ? { text: 'Solved', tone: 'good' } : { text: 'Not solved', tone: 'bad' }" /></template>
+      <template #cell-recovery="{ row }"><span v-if="row.recovery">{{ row.recovery }}</span></template>
+      <template #cell-bank="{ row }"><BankMarks v-if="row.bank" :banks="[row.bank]" /></template>
+      <template #cell-time="{ row }"><span class="muted">{{ timeOnly(row.at) }}</span></template>
+    </TableCard>
   </div>
 </template>
-
-<style scoped>
-.time, .case { white-space: nowrap; }
-.what { width: 38%; }
-.solved { width: 30%; }
-@container page (max-width: 899px) {
-  tr { grid-template: 'time bank' auto 'what what' auto 'solved solved' auto 'case case' auto / 1fr auto; }
-  .time { grid-area: time; } .bank { grid-area: bank; } .what { grid-area: what; width: auto; } .solved { grid-area: solved; width: auto; } .case { grid-area: case; }
-}
-</style>

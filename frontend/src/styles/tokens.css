@@ -31,6 +31,7 @@
   --bar-tile: light-dark(#ffffff, rgb(236 242 241 / 0.06));
   --bar-hover: light-dark(rgb(19 33 31 / 0.06), rgb(236 242 241 / 0.09));
   --bar-current: light-dark(rgb(15 107 98 / 0.12), rgb(92 194 179 / 0.18));
+  --table-head: light-dark(#e7f0ef, #1d3032); /* The heading row of every table */
   --scrim: light-dark(rgb(19 33 31 / 0.5), rgb(0 0 0 / 0.6)); /* Behind a dialog */
   --shadow: light-dark(rgb(19 33 31 / 0.14), transparent); /* Dark mode shows height with --raised instead */
 

@@ -1,6 +1,8 @@
 services:
   postgres:
     image: postgres:17-alpine
+    # Otherwise an error quotes the whole row, with a caller's message and phone number in it.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

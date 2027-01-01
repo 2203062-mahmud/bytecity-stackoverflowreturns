@@ -11,8 +11,9 @@ from sqlalchemy.dialects.postgresql import insert
 from app.db.models import ChannelRuleRow, Document, RulePolicyRow, Run
 from app.engine.clock import city_clock
 from app.engine.handlers import Services
+from app.engine.llm_cost import with_cost
 from app.llm.checks import mentions
-from app.llm.contract import CompiledDocument, DocumentInput, LLMService, LLMUnavailableError
+from app.llm.contract import CompiledDocument, DocumentInput, LLMUnavailableError
 from app.rules.extract import extract_rules
 from app.rules.force import BANKS, LibraryDocument, in_force
 from app.rules.text import pdf_text
@@ -77,7 +78,7 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
                 )
             )
         unread = [document for document in library if document.id not in compiled_before]
-        compiled_by_id = compiled_before | await _compile_all(services.llm, unread)
+        compiled_by_id = compiled_before | await _compile_all(services, run_id, unread)
 
         await session.execute(delete(RulePolicyRow).where(RulePolicyRow.run_id == run_id))
         await session.execute(delete(ChannelRuleRow).where(ChannelRuleRow.run_id == run_id))
@@ -155,14 +156,16 @@ def _about_fraud(title: str, text: str) -> bool:
 
 
 async def _compile_all(
-    llm: LLMService, library: list[LibraryDocument]
+    services: Services, run_id: uuid.UUID, library: list[LibraryDocument]
 ) -> dict[str, CompiledDocument]:
     """All at the same time, because the run's clock is already ticking."""
-    compiled = await asyncio.gather(*(_compile(llm, document) for document in library))
+    compiled = await asyncio.gather(*(_compile(services, run_id, document) for document in library))
     return {result.document_id: result for result in compiled}
 
 
-async def _compile(llm: LLMService, source: LibraryDocument) -> CompiledDocument:
+async def _compile(
+    services: Services, run_id: uuid.UUID, source: LibraryDocument
+) -> CompiledDocument:
     document = DocumentInput(
         id=source.id,
         issuer=source.issuer,
@@ -174,7 +177,8 @@ async def _compile(llm: LLMService, source: LibraryDocument) -> CompiledDocument
     if not _may_hold_rules(source):
         return extract_rules(document)
     try:
-        result = await llm.compile_document(document)
+        answer = services.llm.compile_document(document)
+        result = await with_cost(services, answer, run_id=run_id)
     except LLMUnavailableError:
         return extract_rules(document)
     # Without calls no model has read it. With calls, finding no rule is an answer too.

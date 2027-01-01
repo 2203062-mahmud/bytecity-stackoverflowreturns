@@ -18,6 +18,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    if "llm_calls" in sa.inspect(bind).get_table_names():
+        return
     op.create_table(
         "llm_calls",
         sa.Column("id", sa.Integer(), nullable=False),

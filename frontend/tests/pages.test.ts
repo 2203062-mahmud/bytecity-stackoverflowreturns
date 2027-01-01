@@ -29,6 +29,13 @@ const click = async (text: string) => {
   await button.trigger(button.attributes('type') === 'button' ? 'click' : 'submit')
   await arrive()
 }
+/** Opens one of our dropdowns and picks an option. */
+const choose = async (label: string, option: string) => {
+  const menu = app.get(`[role=combobox][aria-label="${label}"]`)
+  await menu.trigger('click')
+  await app.findAll(`#${menu.attributes('aria-controls')} [role=option]`).find((one) => one.text().startsWith(option))!.trigger('click')
+  await arrive()
+}
 
 beforeEach(() => {
   server = createMockServer()
@@ -105,7 +112,9 @@ describe('access', () => {
 
   it('lets a new officer ask for access and then wait', async () => {
     await open('/signup')
-    await app.get('select').setValue('SKY')
+    await app.get('form').trigger('submit')
+    expect(app.get('[role=alert]').text()).toBe('Choose your bank first')
+    await choose('Your bank', 'Skyline')
     const values = ['New Officer', 'new@example.com', 'long-enough-password']
     for (const [index, input] of app.findAll('input').entries()) await input.setValue(values[index])
     await app.get('form').trigger('submit')
@@ -119,7 +128,6 @@ describe('access', () => {
     server.handle('POST', '/api/auth/login', { email: 'admin@example.com' })
     server.handle('POST', '/api/admin/banks/NEON/suspend')
     server.handle('POST', '/api/auth/login', { email: 'neon@example.com' })
-    await app.get('select').trigger('change')
     await router.push('/bank/freezes')
     await arrive()
     await arrive()
@@ -196,6 +204,26 @@ describe('the overview', () => {
   })
 })
 
+describe('our dropdown', () => {
+  it('works with the keyboard alone', async () => {
+    await open('/admin/cases', 'admin@example.com')
+    const menu = app.get('[role=combobox][aria-label="State"]')
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter']) await menu.trigger('keydown', { key })
+    await arrive()
+    expect(router.currentRoute.value.query).toEqual({ state: 'CLOSED' })
+    expect(menu.text()).toContain('Closed')
+    await menu.trigger('keydown', { key: 'Enter' })
+    expect(menu.attributes('aria-expanded')).toBe('true')
+    await menu.trigger('keydown', { key: 'o' })
+    await menu.trigger('keydown', { key: 'Enter' })
+    await arrive()
+    expect(router.currentRoute.value.query).toEqual({ state: 'OPEN' })
+    await menu.trigger('keydown', { key: 'Enter' })
+    await menu.trigger('keydown', { key: 'Escape' })
+    expect(menu.attributes('aria-expanded')).toBe('false')
+  })
+})
+
 describe('the sidebar', () => {
   it('marks only the current page', async () => {
     await open('/admin/cases/case-1', 'admin@example.com')
@@ -212,7 +240,7 @@ describe('the sidebar', () => {
     expect(app.get('.side').classes()).toContain('small')
     expect(app.get('nav').text()).toContain('Freezes')
     await app.get('.clock button').trigger('click')
-    expect(app.find('.clock select').exists()).toBe(true)
+    expect(app.find('.clock [role=combobox]').exists()).toBe(true)
     app.unmount()
     await open('/admin')
     expect(app.get('.side').classes()).toContain('small')
@@ -354,7 +382,7 @@ describe('changes', () => {
 
   it('keeps filters in the address', async () => {
     await open('/admin/cases', 'admin@example.com')
-    await click('Unsure')
+    await choose('Attention', 'Unsure')
     expect(router.currentRoute.value.query).toEqual({ attention: 'UNSURE' })
     expect(app.get('tbody').text()).toContain('K-2')
     expect(app.get('tbody').text()).not.toContain('K-1')

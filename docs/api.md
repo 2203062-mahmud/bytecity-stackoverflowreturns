@@ -276,6 +276,7 @@ All the fields above, plus:
 }
 ```
 
+- `corrections_used`: one sentence for each officer correction from an earlier case that this decision took into account. Only the admin and that officer's own bank can read the officer's words.
 - Every decision names the `account` and `bank` it judged. A trail bank receives only decisions about its own accounts.
 
 - `view`: `ADMIN`, `CALLER_BANK`, `TRAIL_BANK`. It tells the page why some fields are missing.
@@ -307,13 +308,17 @@ Returns every step, in order. Pass the last `seq` as `after` to get only new ste
  "totals": {"stolen": 85000, "frozen": 50000, "cashed_out": 35000, "at_merchants": 0, "not_frozen": 0}}
 ```
 
-`frozen + cashed_out + at_merchants + not_frozen` always equals `stolen`. `at_merchants` is money that reached an honest shop, which we must not freeze. `not_frozen` is still in an account and can leave.
+Node ids are made up for each answer, because the label of another bank's account is masked. `frozen` includes temporary freezes.
+
+`frozen + cashed_out + at_merchants + not_frozen` equals `stolen`, unless some of it went back to the victim. `at_merchants` is money that reached an honest shop, which we must not freeze. `not_frozen` is still in an account and can leave.
 
 ### `GET /api/cases/{case_id}/links`
 
 ```json
 {"items": [{"case_id": "…", "city_case_id": "K-4", "reason": "SAME_SUSPECT_ACCOUNT", "account": "NB-••71", "outcome": "PARTIAL"}], "hidden_count": 0}
 ```
+
+An account that every case found innocent, such as an honest shop, links nothing.
 
 `reason`: `SAME_SUSPECT_ACCOUNT`, `SAME_THEFT`. Cases this bank may not open are counted in `hidden_count`, without details.
 
@@ -332,7 +337,7 @@ The same list is on the case itself, so a reload still shows it. A trail bank se
 {"decision_id": "…", "correct_verdict": "INNOCENT", "reason": "This shop has paid the same suppliers for years."}
 ```
 
-`201` with the saved correction, in the same shape as the list. It helps in later, similar cases. It doesn't change this case, and it never overrides a bank rule.
+`201` with the saved correction, in the same shape as the list. It helps in later cases about the same account, or about an account of the same bank and type with similar signals. The models weigh it there. If they stay unsure, a correction from the account's own bank about that same account decides whether to freeze. It doesn't change this case, and it never overrides a bank rule.
 
 ### `GET /api/freezes?run_id=&status=`
 

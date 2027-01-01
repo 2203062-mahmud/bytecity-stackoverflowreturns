@@ -53,7 +53,7 @@ function daysOf({ starts_on, ends_on }: Notice): string {
     <PageBand title="Notices" note="The AI uses these to answer your customers, for example about opening hours. Changes count from the next answer. A notice can never allow a freeze.">
       <template #actions><button type="button" class="primary" @click="write(null)"><AppIcon name="plus" />Add notice</button></template>
     </PageBand>
-    <DataState :resource="notices" edge :is-empty="(page) => page.total === 0">
+    <DataState :resource="notices" edge :is-empty="(page) => (page.total ?? page.items.length) === 0">
       <template #loading><ListSkeleton :rows="4" /></template>
       <template #empty><EmptyState title="No notices yet" text="Add one when customers should know something, such as a branch that closes early." /></template>
       <template #default="{ data }">
@@ -69,7 +69,7 @@ function daysOf({ starts_on, ends_on }: Notice): string {
             <button type="button" class="danger" @click="askToRemove(notice)"><AppIcon name="trash-2" />Remove</button>
           </div>
         </article>
-        <ListPager v-bind="{ total: data.total, limit: data.limit, offset: data.offset }" @move="setOffset" />
+        <ListPager v-bind="{ total: data.total ?? data.items.length, limit: data.limit ?? data.items.length, offset: data.offset ?? 0 }" @move="setOffset" />
       </template>
     </DataState>
 

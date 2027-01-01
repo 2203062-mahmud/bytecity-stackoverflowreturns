@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import DataState from '@/components/DataState.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import type { Column } from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import FilterTabs from '@/components/FilterTabs.vue'
-import ListPager from '@/components/ListPager.vue'
-import ListSkeleton from '@/components/ListSkeleton.vue'
+import FilterBar from '@/components/FilterBar.vue'
+import FilterSelect from '@/components/FilterSelect.vue'
 import PageBand from '@/components/PageBand.vue'
 import StatusText from '@/components/StatusText.vue'
+import TableCard from '@/components/TableCard.vue'
 import { useFreezes } from '@/composables/useCases'
 import { useListQuery } from '@/composables/useListQuery'
 import { usePanel } from '@/composables/usePanel'
@@ -14,89 +15,75 @@ import { useCityNow } from '@/composables/useRuns'
 import type { FreezeFilters } from '@/lib/api'
 import { endingFirst, nextToEnd, timeLeft } from '@/lib/countdown'
 import { BANK_NAMES, FREEZE_KIND, FREEZE_STATUS, humanise, labelOf } from '@/lib/domain'
-import { NONE, count, taka, timeOnly } from '@/lib/format'
+import { taka, timeOnly } from '@/lib/format'
+import type { Freeze } from '@/lib/types'
 
 const { filters, params, setFilter, setOffset } = useListQuery<FreezeFilters>(['status'])
 const freezes = useFreezes(params)
 const cityNow = useCityNow()
 const { casePath, documentPath } = usePanel()
 
-const items = computed(() => endingFirst(freezes.data?.items ?? [], cityNow.value))
-const next = computed(() => nextToEnd(items.value, cityNow.value))
+const next = computed(() => nextToEnd(freezes.data?.items ?? [], cityNow.value))
 const nextLeft = computed(() => (next.value ? timeLeft(next.value, cityNow.value) : null))
-const note = computed(() => {
-  const total = freezes.data?.total
-  return total === undefined ? '\u00a0' : `${count(total)} ${total === 1 ? 'freeze' : 'freezes'} ${filters.value.status ? 'match' : 'in this run'}`
-})
+const COLUMNS: Column[] = [
+  { key: 'left', label: 'Time left', narrow: 'title' },
+  { key: 'amount', label: 'Amount', align: 'end', narrow: 'corner' },
+  { key: 'account', label: 'Account' },
+  { key: 'status', label: 'Status' },
+  { key: 'needs', label: 'Still needed', width: '22%' },
+  { key: 'rule', label: 'Rule' },
+]
+const linkOf = (freeze: Freeze) => ({ to: casePath(freeze.case_id), text: `Open the case of freeze ${freeze.freeze_id}` })
 </script>
 
 <template>
-  <div>
-    <PageBand title="Freezes" :note="note">
-      <div v-if="next && nextLeft" class="next">
-        <p class="hero" :class="nextLeft.tone">{{ nextLeft.text }}</p>
-        <p>
-          The {{ taka(next.amount) }} freeze at {{ BANK_NAMES[next.bank] }} ends first, at {{ timeOnly(next.expires_at) }} city time.
-          <template v-if="next.needs?.length">Still needed: {{ next.needs.map(humanise).join(', ').toLowerCase() }}.</template>
-        </p>
-      </div>
-      <template #tools>
-        <FilterTabs name="Status" :options="FREEZE_STATUS" :value="filters.status" @change="setFilter('status', $event)" />
+  <div class="on-board">
+    <PageBand title="Freezes" note="Money that banks hold for us. The one that ends first is on top." lap>
+      <template v-if="next && nextLeft" #actions>
+        <div class="next">
+          <p class="time" :class="nextLeft.tone"><AppIcon name="clock" :size="22" />{{ nextLeft.text }}</p>
+          <p class="muted">
+            {{ taka(next.amount) }} at {{ BANK_NAMES[next.bank] }} ends first, at {{ timeOnly(next.expires_at) }}
+            <template v-if="next.needs?.length">Still needed: {{ next.needs.map(humanise).join(', ').toLowerCase() }}.</template>
+          </p>
+        </div>
       </template>
     </PageBand>
-    <DataState :resource="freezes" edge :is-empty="(page) => page.total === 0">
-      <template #loading><ListSkeleton /></template>
+    <TableCard
+      label="Freezes" :resource="freezes" :columns="COLUMNS" :row-key="(freeze) => `${freeze.case_id} ${freeze.freeze_id}`" :row-link="linkOf"
+      :arrange="(rows) => endingFirst(rows, cityNow)" :noun="['freeze', 'freezes']" @move="setOffset"
+    >
+      <template #filters>
+        <FilterBar :is-filtered="!!filters.status" @clear="setFilter('status', '')">
+          <FilterSelect name="Status" :options="FREEZE_STATUS" :value="filters.status" @change="setFilter('status', $event)" />
+        </FilterBar>
+      </template>
       <template #empty>
-        <EmptyState v-if="filters.status" title="No freeze has this status">
-          <button type="button" @click="setFilter('status', '')">Show all freezes</button>
-        </EmptyState>
+        <EmptyState v-if="filters.status" title="No freeze has this status" text="Choose another status, or clear the filter." />
         <EmptyState v-else title="No freezes yet" text="A freeze appears here when the AI asks a bank to hold stolen money." />
       </template>
-      <template #default="{ data }">
-        <table class="sheet" role="table">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader">Time left</th><th role="columnheader" class="number">Amount</th><th role="columnheader">Account</th>
-              <th role="columnheader">Status</th><th role="columnheader">Still needed</th><th role="columnheader">Rule</th><th role="columnheader">Case</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            <tr v-for="freeze in items" :key="`${freeze.case_id} ${freeze.freeze_id}`" role="row">
-              <td role="cell" class="left">
-                <StatusText v-if="timeLeft(freeze, cityNow)" :value="timeLeft(freeze, cityNow)!" />
-                <span v-else-if="!freeze.expires_at" class="muted">No end</span>
-                <p v-if="freeze.expires_at" class="muted">{{ timeLeft(freeze, cityNow) ? 'Ends' : 'End was' }} {{ timeOnly(freeze.expires_at) }}</p>
-              </td>
-              <td role="cell" class="number amount"><strong>{{ taka(freeze.amount) }}</strong></td>
-              <td role="cell" class="account">{{ freeze.account }}<p class="muted">{{ BANK_NAMES[freeze.bank] }}</p></td>
-              <td role="cell" class="status"><StatusText :labels="FREEZE_STATUS" :value="freeze.status" /><p class="muted">{{ labelOf(FREEZE_KIND, freeze.kind).text }}</p></td>
-              <td role="cell" class="needs" :class="{ none: !freeze.needs?.length }"><span class="on-phone muted">Still needed: </span>{{ freeze.needs?.map(humanise).join(', ') || NONE }}</td>
-              <td role="cell" class="rule"><RouterLink class="above" :to="documentPath(freeze.basis)">{{ freeze.basis }}</RouterLink><p class="muted">{{ freeze.freeze_id }}</p></td>
-              <td role="cell" class="case"><RouterLink class="row-link" :to="casePath(freeze.case_id)">Open case</RouterLink></td>
-            </tr>
-          </tbody>
-        </table>
-        <ListPager v-bind="{ total: data.total, limit: data.limit, offset: data.offset }" @move="setOffset" />
+
+      <template #cell-left="{ row }">
+        <StatusText v-if="timeLeft(row, cityNow)" class="left" :value="timeLeft(row, cityNow)!" />
+        <span v-else-if="!row.expires_at" class="muted">No end</span>
+        <p v-if="row.expires_at" class="muted">{{ timeLeft(row, cityNow) ? 'Ends' : 'End was' }} {{ timeOnly(row.expires_at) }}</p>
       </template>
-    </DataState>
+      <template #cell-amount="{ row }"><strong class="amount">{{ taka(row.amount) }}</strong></template>
+      <template #cell-account="{ row }"><strong>{{ row.account }}</strong><p class="muted">{{ BANK_NAMES[row.bank] }}</p></template>
+      <template #cell-status="{ row }"><StatusText chip :labels="FREEZE_STATUS" :value="row.status" /><p class="muted kind">{{ labelOf(FREEZE_KIND, row.kind).text }}</p></template>
+      <template #cell-needs="{ row }"><span v-if="row.needs?.length">{{ row.needs.map(humanise).join(', ') }}</span></template>
+      <template #cell-rule="{ row }"><RouterLink class="above" :to="documentPath(row.basis)">{{ row.basis }}</RouterLink><p class="muted">{{ row.freeze_id }}</p></template>
+    </TableCard>
   </div>
 </template>
 
 <style scoped>
-.next { display: grid; gap: var(--space-8); font-size: var(--size-reading); }
-.hero { font-size: var(--size-hero); font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
-.hero.soon { color: var(--accent); }
-.hero.bad { color: var(--critical); }
-.hero.muted { color: var(--text); }
-.left :deep(.status) { font-size: var(--size-reading); font-weight: 600; }
-.amount strong { font-size: var(--size-reading); }
-.on-phone { display: none; }
-@container page (max-width: 899px) {
-  tr { grid-template: 'left amount' auto 'account status' auto 'needs needs' auto 'rule case' auto / 1fr auto; }
-  .left { grid-area: left; } .amount { grid-area: amount; } .account { grid-area: account; }
-  .status { grid-area: status; text-align: right; } .needs { grid-area: needs; } .rule { grid-area: rule; } .case { grid-area: case; align-self: end; text-align: right; }
-  .needs.none { display: none; }
-  .rule p { display: none; }
-  .on-phone { display: inline; }
-}
+.next { text-align: right; }
+.time { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-8); font-size: var(--size-statement); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.time.soon { color: var(--accent); }
+.time.bad { color: var(--critical); }
+@container page (max-width: 719px) { .next { text-align: left; } .time { justify-content: flex-start; font-size: var(--size-title); } }
+.left, .amount { font-size: var(--size-reading); font-weight: 600; white-space: nowrap; }
+.kind { margin-top: 2px; }
+.above { white-space: nowrap; }
 </style>

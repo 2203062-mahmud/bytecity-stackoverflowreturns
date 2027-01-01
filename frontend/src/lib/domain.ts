@@ -11,6 +11,9 @@ export const BANK_NAMES: Record<BankId, string> = {
   SKY: 'Skyline Bank',
 }
 
+/** Two letters for the round mark of a bank */
+export const BANK_MARKS: Record<BankId, string> = { BCB: 'BC', DOEL: 'DW', NEON: 'NB', OHB: 'OH', SKY: 'SK' }
+
 /** Who can issue a rule. An issuer that isn't here has no authority. */
 export const ISSUER_NAMES: Record<string, string> = { ...BANK_NAMES, CITY: 'City Banking Office' }
 
@@ -61,6 +64,9 @@ export const CASE_STATE = {
   CLOSED: label('Closed'),
 }
 export type CaseState = keyof typeof CASE_STATE
+
+/** For filters and forms */
+export const BANK_OPTIONS = Object.fromEntries(BANK_IDS.map((id) => [id, label(BANK_NAMES[id])])) as Record<BankId, Label>
 
 /** The case list filters by these two, not by the detailed states above. */
 export const CASE_STATE_FILTER = { OPEN: label('Open'), CLOSED: label('Closed') }

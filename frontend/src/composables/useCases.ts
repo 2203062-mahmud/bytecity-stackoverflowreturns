@@ -1,6 +1,5 @@
 import { toValue, type MaybeRefOrGetter } from 'vue'
 import { api, type CaseFilters, type FreezeFilters } from '@/lib/api'
-import { lastSeq, mergeSteps, resumeAfter } from '@/lib/timeline'
 import type { TimelineStep } from '@/lib/types'
 import { useAction } from './useAction'
 import { POLL, useResource } from './useResource'
@@ -41,16 +40,11 @@ export function useCase(caseId: string) {
   return { detail, timeline, moneyMap, links }
 }
 
-async function loadSteps(caseId: string, known: TimelineStep[], signal: AbortSignal): Promise<TimelineStep[]> {
-  let steps = known
-  let after = resumeAfter(steps)
-  for (;;) {
-    const lastKnown = lastSeq(steps)
-    const { items } = await api.cases.timeline(caseId, after, signal)
-    steps = mergeSteps(steps, items)
-    if (lastSeq(steps) === lastKnown) return steps
-    after = lastSeq(steps)
-  }
+async function loadSteps(caseId: string, _known: TimelineStep[], signal: AbortSignal): Promise<TimelineStep[]> {
+  // The backend numbers every step again on each answer, so a later step can move.
+  // Loading the whole list each time keeps a step from going missing or showing twice.
+  const { items } = await api.cases.timeline(caseId, 0, signal)
+  return items
 }
 
 export const useCorrection = (caseId: string) =>

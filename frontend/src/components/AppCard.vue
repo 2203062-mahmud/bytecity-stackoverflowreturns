@@ -16,7 +16,7 @@ defineProps<{ title: string; to?: string; action?: string }>()
 </template>
 
 <style scoped>
-.card { --gutter: 1.5rem; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.card { --gutter: 1.5rem; display: flex; flex-direction: column; overflow: clip; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
 header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-16) var(--gutter); }
 h2 { font-size: var(--size-reading); }
 a { display: inline-flex; align-items: center; gap: 2px; font-size: var(--size-small); font-weight: 600; text-decoration: none; white-space: nowrap; }

@@ -12,7 +12,7 @@ from app.db.models import Case, Event, Run, RunStatus
 from app.engine.clock import city_clock
 from app.engine.events import store_missed_events
 from app.engine.handlers import HANDLERS, Services, end_run
-from app.engine.llm_log import bind_case, bind_run
+from app.phones import mask_phones
 
 logger = logging.getLogger(__name__)
 
@@ -172,8 +172,6 @@ class Dispatcher:
         await self._correct_clock(event)
         handler = HANDLERS.get(event.kind)
         problem = None if handler else f"No handler for {event.kind}"
-        bind_run(event.run_id)
-        bind_case(None)
         for attempt in range(1, ATTEMPTS + 1):
             if handler is None:
                 break
@@ -182,12 +180,10 @@ class Dispatcher:
                 problem = None
                 break
             except Exception as error:
-                problem = f"{type(error).__name__}: {error}"
+                problem = mask_phones(f"{type(error).__name__}: {error}")
                 logger.exception("Event %s (%s), attempt %d failed", event.n, event.kind, attempt)
                 if attempt < ATTEMPTS:
                     await asyncio.sleep(attempt)
-        bind_case(None)
-        bind_run(None)
         async with self._services.sessions.begin() as session:
             stored = await session.get_one(Event, event.id)
             stored.processed_real = datetime.now(UTC)

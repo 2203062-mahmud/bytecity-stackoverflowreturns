@@ -15,8 +15,9 @@ the signals.
 - INNOCENT needs specific support for an ordinary, honest use that explains the suspicious signals.
 - Otherwise the verdict is UNCLEAR.
 - An old account is not proof of honesty.
-- corrections are earlier decisions that bank staff corrected. List the ones you used in
-  correction_ids.
+- corrections are earlier decisions about this account or a similar one that bank staff corrected.
+  Give their verdict and reason real weight, but the facts of this account decide. List the ones
+  you used in correction_ids.
 - Cite only evidence ids from the data.
 - In missing, say which facts would make the verdict more certain.
 - Write reason and innocent_explanation as one or two plain English sentences each.

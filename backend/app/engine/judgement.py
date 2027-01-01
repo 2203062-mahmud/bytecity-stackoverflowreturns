@@ -9,7 +9,9 @@ from datetime import datetime
 from sqlalchemy import select
 
 from app.db.models import Action, Case, MoneyFlow
+from app.engine.corrections import OfficerCorrection, corrections_like
 from app.engine.handlers import Services
+from app.engine.llm_cost import with_cost
 from app.investigate.review_input import build_review_input
 from app.investigate.signals import (
     BUSY_BY_NATURE,
@@ -23,10 +25,13 @@ from app.llm.contract import (
     AccountReviewInput,
     Confidence,
     LLMUnavailableError,
+    PastCorrection,
     Signal,
     Verdict,
 )
 from app.llm.fallback import FallbackLLMService
+
+USED_CORRECTION = "An officer's correction of an earlier decision was taken into account."
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,7 @@ class Judgement:
     signals: list[Signal]
     decided_by: str = "CODE"
     evidence_ids: list[str] = field(default_factory=list)
+    correction_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -63,31 +69,50 @@ async def judge_account(
     innocent = innocent_explanation(signals, facts.account_type)
     statements = await _caller_statements(services, case)
     account = build_review_input(case.summary, flow.bank, facts, signals, flow.traces, statements)
+    clear = None
     if innocent and suspicious < 2:
         reason = f"Not frozen: {innocent}"
-        return Judgement(Verdict.INNOCENT, False, False, reason, account.signals)
-    if suspicious >= 2 and innocent is None and not _may_be_ordinary(account):
+        clear = Judgement(Verdict.INNOCENT, False, False, reason, account.signals)
+    elif suspicious >= 2 and innocent is None and not _may_be_ordinary(account):
         names = ", ".join(s.name for s in signals if s.direction == "SUSPICIOUS")
         reason = f"Independent signals: {names}"
-        return Judgement(Verdict.INVOLVED, True, False, reason, account.signals)
+        clear = Judgement(Verdict.INVOLVED, True, False, reason, account.signals)
 
+    corrections = await corrections_like(services, case, flow, facts.account_type, account.signals)
+    if clear and all(one.verdict is clear.verdict for one in corrections):
+        return clear
+    account.corrections = [
+        PastCorrection(id=one.id, verdict=one.verdict, reason=one.reason) for one in corrections
+    ]
     opinion = await _opinion(services, case, account, tuple(statements))
+    decisive = next((one for one in corrections if one.decisive), None)
+    if clear and opinion.decided_by == "FALLBACK" and decisive is None:
+        return clear  # Without the models, a similar account alone can't overrule the signals.
     about_to_leave = suspicious >= 1 and innocent is None and _money_moved_on(facts)
     freeze = opinion.verdict is Verdict.INVOLVED or (
-        opinion.verdict is Verdict.UNCLEAR and about_to_leave
+        opinion.verdict is Verdict.UNCLEAR and _freeze_in_doubt(decisive, about_to_leave)
     )
     # When no model can weigh the account, freeze a traced theft that already looks suspicious.
     if not freeze and opinion.decided_by == "FALLBACK" and suspicious >= 1 and innocent is None:
         freeze = True
+    reason = f"{opinion.reason} {USED_CORRECTION}" if corrections else opinion.reason
     return Judgement(
         opinion.verdict,
         freeze,
         opinion.unsure,
-        opinion.reason,
+        reason,
         account.signals,
         opinion.decided_by,
         opinion.evidence_ids,
+        [one.id for one in corrections],
     )
+
+
+def _freeze_in_doubt(decisive: OfficerCorrection | None, about_to_leave: bool) -> bool:
+    """When we can't tell, the bank's own officer knows the account better than we do."""
+    if decisive is None or decisive.verdict is Verdict.UNCLEAR:
+        return about_to_leave
+    return decisive.verdict is Verdict.INVOLVED
 
 
 async def _caller_statements(services: Services, case: Case) -> dict[str, str]:
@@ -126,11 +151,13 @@ async def _opinion(
 ) -> Opinion:
     """Ask the models, unless they have already weighed these signals and statements."""
     signals = tuple((signal.name, signal.detail) for signal in account.signals)
-    question = (case.id, account.account_id, signals, statement_ids)
+    corrections = tuple(one.id for one in account.corrections)
+    question = (case.id, account.account_id, signals, statement_ids, corrections)
     if question in _opinions:
         return _opinions[question]
     try:
-        result = await services.llm.review_account(account)
+        answer = services.llm.review_account(account)
+        result = await with_cost(services, answer, run_id=case.run_id, case_id=case.id)
     except LLMUnavailableError:
         result = await FallbackLLMService().review_account(account)
     review = result.output

@@ -21,6 +21,8 @@ export const timeOnly = (iso: string | null): string => (iso ? clock.format(new 
 export const dateTime = (iso: string | null): string =>
   iso ? `${day.format(new Date(iso))}, ${clock.format(new Date(iso))}` : NONE
 
+export const dayOnly = (iso: string): string => day.format(new Date(iso))
+
 /** A calendar date such as 2027-01-08. */
 export const dateOnly = (date: string | null): string =>
   date ? day.format(new Date(`${date}T00:00:00+06:00`)) : NONE
