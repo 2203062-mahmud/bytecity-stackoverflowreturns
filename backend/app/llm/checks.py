@@ -23,8 +23,8 @@ from app.llm.contract import (
     RulePolicy,
     Verdict,
 )
+from app.llm.fallback import BANGLA_LETTER
 
-BANGLA_LETTER = re.compile(r"[\u0980-\u09ff]")
 BANGLA_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 COMMA_IN_NUMBER = re.compile(r"(?<=\d),(?=\d)")
 ID_OR_NUMBER = re.compile(r"[A-Z]+-[A-Z]*\d+|\d+")

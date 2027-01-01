@@ -56,7 +56,7 @@ DOWN = httpx.Response(503)
 # Understand a message
 
 
-async def test_ids_that_the_message_does_not_mention_are_dropped():
+async def understand(text: str) -> MessageUnderstanding:
     reading = MessageUnderstanding(
         language=Language.BANGLISH,
         intent=Intent.THEFT_REPORT,
@@ -68,11 +68,20 @@ async def test_ids_that_the_message_does_not_mention_are_dropped():
         claimed_accounts=["DW-1"],
     )
     router = FakeOpenRouter({FAST: [chat_answer(reading)]})
-    message = MessageInput(
-        text="আমার ৫০০০ টাকা নাই, TX-12", bank="BCB", customer_accounts=["DW-1"], sent_at=NOW
-    )
-    output = (await router.service().understand_message(message)).output
-    assert output.language is Language.BANGLA
+    message = MessageInput(text=text, bank="BCB", customer_accounts=["DW-1"], sent_at=NOW)
+    return (await router.service().understand_message(message)).output
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [("আমার ৫০০০ টাকা নাই", Language.BANGLA), ("amar ৫০০০ taka nai", Language.BANGLISH)],
+)
+async def test_bangla_letters_decide_the_language_but_bangla_digits_do_not(text, language):
+    assert (await understand(text)).language is language
+
+
+async def test_ids_that_the_message_does_not_mention_are_dropped():
+    output = await understand("amar 5000 taka nai, TX-12")
     assert output.claimed_amounts == [5000]
     assert output.claimed_transfers == ["TX-12"]
     assert output.claimed_accounts == []

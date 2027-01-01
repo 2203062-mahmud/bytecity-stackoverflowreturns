@@ -9,7 +9,7 @@ The full brief is in [problemset/problemset.md](problemset/problemset.md), and o
 | --- | --- |
 | `backend/` | Event API and case engine (folders ready, code not started) |
 | `backend/app/llm/` | Everything that calls a language model. Start with [its guide](backend/app/llm/README.md) |
-| `frontend/` | Admin panel and bank portal (not started) |
+| `frontend/` | Admin panel and bank portal, in Vue. See [frontend/README.md](frontend/README.md) |
 | `docs/` | [API reference](docs/api.md), [bank rules](docs/bank-rules.md) and diagrams |
 | `data/` | Downloaded bank documents. Local only, not committed |
 

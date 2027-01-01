@@ -31,7 +31,7 @@ from app.llm.contract import (
     Verdict,
 )
 
-BANGLA_LETTER = re.compile(r"[\u0980-\u09ff]")
+BANGLA_LETTER = re.compile(r"[\u0985-\u09b9]")  # Not the digits: Banglish uses them too
 TRANSFER_ID = re.compile(r"\bTX-\d+\b")
 NO_MODEL = "No language model was available"
 

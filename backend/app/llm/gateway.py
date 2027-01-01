@@ -110,15 +110,10 @@ class ModelGateway:
             call = _record(purpose, model, body, time.monotonic() - started)
             calls.append(call)
 
-            if response is not None and response.is_success:
-                try:
-                    return Reply(read(body), calls)
-                except (KeyError, IndexError, TypeError, ValueError) as error:
-                    # The error's text may quote the answer, so log only its type.
-                    _log_failure(call, type(error).__name__)
-                    continue
-
-            _log_failure(call, str(response.status_code) if response is not None else "NO_ANSWER")
+            output, problem = _read_answer(response, body, read)
+            if output is not None:
+                return Reply(output, calls)
+            _log_failure(call, problem)
             if response is not None and response.status_code in BAD_KEY_OR_NO_CREDIT:
                 break
             wait = _requested_wait(response)
@@ -143,6 +138,21 @@ def _messages(prompt: Prompt) -> list[Json]:
         {"role": "system", "content": prompt.system_text},
         {"role": "user", "content": content},
     ]
+
+
+def _read_answer[T](
+    response: httpx.Response | None, body: Json, read: Callable[[Json], T]
+) -> tuple[T | None, str]:
+    """The answer, or None and the reason why we can't use it."""
+    if response is None:
+        return None, "NO_ANSWER"
+    if not response.is_success:
+        return None, str(response.status_code)
+    try:
+        return read(body), ""
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        # The error's text may quote the answer, so name only its type.
+        return None, type(error).__name__
 
 
 def _read_judgement(question: Json, answer: Json) -> str | float:

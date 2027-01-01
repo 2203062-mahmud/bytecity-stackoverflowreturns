@@ -30,8 +30,9 @@ def record_questions(answer: CallerAnswerInput) -> Json:
     return {
         record.id: {
             "type": "noul",
-            "instructions": f"Does `text` specifically and correctly describe the transfer "
-            f"`records[{position}]`, with no amount, direction or purpose that disagrees with it?",
+            "instructions": f"Does `text` make a specific claim that matches the transfer "
+            f"`records[{position}]` in amount, direction and purpose? Other claims in `text` may "
+            "be about other transfers or wrong.",
         }
         for position, record in enumerate(answer.records)
     }

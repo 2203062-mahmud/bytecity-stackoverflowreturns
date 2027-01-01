@@ -93,7 +93,7 @@ flowchart TB
 |---|---|---|
 | Backend | Python 3.12, FastAPI, asyncio | Familiar from Night Watch; the work is mostly waiting on I/O |
 | Database | Postgres, SQLAlchemy, Alembic | Durable state, transactions and a job queue in one place |
-| Front end | React + Vite + TypeScript, served by the backend | One deployment, same-origin cookies, no CORS |
+| Front end | Vue 3 + Vite + TypeScript, served by the backend | One deployment, same-origin cookies, no CORS |
 | LLM | One gateway with two configurable models: `FAST` and `STRONG` | Cheap by default, strong only when needed |
 | PDFs | `pypdf` for text, vision model for scans | Pay for vision only on real scans |
 
