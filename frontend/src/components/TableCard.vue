@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import DataState from './DataState.vue'
 import DataTable, { type Column } from './DataTable.vue'
+import EmptyState from './EmptyState.vue'
 import ListPager from './ListPager.vue'
 import type { Resource } from '@/composables/useResource'
 import type { Page } from '@/lib/types'
@@ -34,6 +35,7 @@ const rows = computed(() => {
       <DataState :resource="resource" edge :is-empty="(page) => page.total === 0">
         <template #loading><DataTable :label="label" :columns="columns" :rows="[]" :row-key="rowKey" :row-link="rowLink" loading /></template>
         <template #empty><slot name="empty" /></template>
+        <template #missing><EmptyState title="No run yet" text="This list fills as soon as the city starts a run." /></template>
         <template #default="{ data }">
           <DataTable :label="label" :columns="columns" :rows="rows" :row-key="rowKey" :row-link="rowLink">
             <template v-for="column in columns" #[`cell-${column.key}`]="{ row }" :key="column.key"><slot :name="`cell-${column.key}`" :row="row" /></template>

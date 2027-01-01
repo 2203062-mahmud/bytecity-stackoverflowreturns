@@ -34,7 +34,7 @@ const most = (values: number[]) => Math.max(0, ...values)
 <template>
   <div class="on-board">
     <PageBand title="AI cost" note="Estimated from the number of tokens in this run." lap>
-      <template v-if="costs.data" #actions>
+      <template v-if="costs.data?.total_usd" #actions>
         <div class="total"><p class="sum">{{ usd(costs.data.total_usd) }}</p><p class="muted">spent so far</p></div>
       </template>
     </PageBand>
@@ -42,7 +42,8 @@ const most = (values: number[]) => Math.max(0, ...values)
       <template #loading><div class="cards"><AppCard v-for="title in ['By case', 'By model']" :key="title" :title="title"><DataTable :label="title" :columns="CASE_COLUMNS" :rows="[]" :row-key="String" loading /></AppCard></div></template>
       <template #missing><EmptyState title="No run yet" text="Costs appear here as soon as the city starts a run." /></template>
       <template #default="{ data }">
-        <div class="cards">
+        <AppCard v-if="!data.total_usd" class="nothing" title="Nothing recorded yet"><p class="muted none">Costs appear here when the backend records what each AI call cost.</p></AppCard>
+        <div v-else class="cards">
           <AppCard class="split" title="What it was spent on">
             <div class="bar" aria-hidden="true"><span v-for="part in parts.filter((one) => one.amount > 0)" :key="part.key" :class="part.key" :style="{ flexGrow: part.share || 1 }" /></div>
             <dl>
@@ -89,6 +90,7 @@ dt i { width: 12px; height: 12px; border-radius: 3px; }
 dd { font-size: var(--size-title); font-weight: 600; }
 dd .muted { font-size: var(--size-small); font-weight: 400; }
 .cards { position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 1.25rem; margin-top: -2.5rem; padding: 0 1.25rem 1.25rem; }
+.nothing { position: relative; margin: -2.5rem 1.25rem 1.25rem; }
 .none { padding: 0 1.5rem var(--space-24); }
 .model { overflow-wrap: anywhere; }
 @container page (max-width: 899px) { .cards { grid-template-columns: minmax(0, 1fr); } }

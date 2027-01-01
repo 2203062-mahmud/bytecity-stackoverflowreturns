@@ -10,6 +10,7 @@ import NoticeDialog from '@/components/NoticeDialog.vue'
 import PageBand from '@/components/PageBand.vue'
 import { useListQuery } from '@/composables/useListQuery'
 import { useNotices } from '@/composables/useNotices'
+import { useSession } from '@/composables/useSession'
 import { useToast } from '@/composables/useToast'
 import type { Paging } from '@/lib/api'
 import { dateOnly, dateTime } from '@/lib/format'
@@ -18,6 +19,7 @@ import type { Notice } from '@/lib/types'
 const { params, setOffset } = useListQuery<Paging>([])
 const { notices, save, remove } = useNotices(params)
 const { say } = useToast()
+const { user } = useSession()
 
 const chosen = ref<Notice | null>(null)
 const isWriting = ref(false)
@@ -41,6 +43,11 @@ async function removeChosen() {
   say(`"${notice.title}" was removed.`)
 }
 
+/** The backend may send an id instead of a name. Only your own means something to you. */
+function authorOf({ updated_by }: Notice): string {
+  if (updated_by === user.value?.user_id) return ' by you'
+  return /^[0-9a-f]{8}-/.test(updated_by) ? '' : ` by ${updated_by}`
+}
 function daysOf({ starts_on, ends_on }: Notice): string {
   if (starts_on && ends_on) return `${dateOnly(starts_on)} to ${dateOnly(ends_on)}`
   if (starts_on) return `From ${dateOnly(starts_on)}`
@@ -62,7 +69,7 @@ function daysOf({ starts_on, ends_on }: Notice): string {
           <div class="text">
             <h2>{{ notice.title }}</h2>
             <p class="reading as-written">{{ notice.body }}</p>
-            <p class="muted">Last changed by {{ notice.updated_by }}, {{ dateTime(notice.updated_at_real) }}</p>
+            <p class="muted">Last changed{{ authorOf(notice) }}, {{ dateTime(notice.updated_at_real) }}</p>
           </div>
           <div class="buttons">
             <button type="button" @click="write(notice)"><AppIcon name="pencil" />Change</button>
