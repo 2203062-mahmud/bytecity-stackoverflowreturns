@@ -13,6 +13,8 @@ from app.config import Settings, get_settings
 from app.db.session import Database
 from app.engine.dispatcher import Dispatcher
 from app.engine.handlers import Services
+from app.portal import auth, routes
+from app.portal.auth import ensure_admin
 
 
 def create_app(settings: Settings | None = None, city: CityClient | None = None) -> FastAPI:
@@ -31,6 +33,11 @@ def create_app(settings: Settings | None = None, city: CityClient | None = None)
         app.state.settings = settings
         app.state.database = database
         app.state.dispatcher = dispatcher
+        await ensure_admin(
+            database.sessions,
+            settings.admin_email,
+            settings.admin_password.get_secret_value(),
+        )
         await dispatcher.start()
         yield
         await dispatcher.stop()
@@ -43,4 +50,6 @@ def create_app(settings: Settings | None = None, city: CityClient | None = None)
     add_error_handlers(app)
     app.include_router(events.router)
     app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(routes.router)
     return app

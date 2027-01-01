@@ -298,6 +298,79 @@ class Decision(Base):
     decided_by: Mapped[str]
 
 
+class PortalUser(Base):
+    __tablename__ = "portal_users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str]
+    email: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]
+    role: Mapped[str]
+    bank: Mapped[str | None]
+    status: Mapped[str]
+    created_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+
+
+class PortalSession(Base):
+    __tablename__ = "portal_sessions"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("portal_users.id", ondelete="CASCADE"))
+    created_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+
+
+class PortalBank(Base):
+    __tablename__ = "portal_banks"
+
+    bank: Mapped[str] = mapped_column(primary_key=True)
+    suspended: Mapped[bool] = mapped_column(default=False)
+
+
+class Notice(Base):
+    __tablename__ = "notices"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    bank: Mapped[str]
+    title: Mapped[str]
+    body: Mapped[str]
+    starts_on: Mapped[date | None]
+    ends_on: Mapped[date | None]
+    updated_by: Mapped[uuid.UUID]
+    updated_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+
+
+class Correction(Base):
+    __tablename__ = "corrections"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"))
+    decision_id: Mapped[uuid.UUID]
+    account_id: Mapped[str | None]
+    correct_verdict: Mapped[str]
+    reason: Mapped[str]
+    officer_id: Mapped[uuid.UUID]
+    created_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+
+
+class SeenFile(Base):
+    """A caller file after we downloaded and read it."""
+
+    __tablename__ = "files"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[str] = mapped_column(primary_key=True)
+    case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id", ondelete="SET NULL"))
+    name: Mapped[str]
+    text: Mapped[str]
+    kind: Mapped[str]
+    amounts: Mapped[list[Any]]
+    transfers: Mapped[list[Any]]
+    accounts: Mapped[list[Any]]
+    matches_records: Mapped[bool] = mapped_column(default=False)
+
+
 class Timeline(Base):
     __tablename__ = "timeline"
 

@@ -21,7 +21,11 @@ from app.db.models import (
     Timeline,
 )
 from app.engine.clock import city_clock
+from app.engine.files import read_attachments
 from app.engine.handlers import Services
+from app.engine.privacy import safe_reply
+from app.engine.questions import answer_from_documents
+from app.engine.triage import looks_like_question, looks_like_release, reply_language
 from app.investigate.ledger import trace
 from app.investigate.signals import (
     AccountFacts,
@@ -65,12 +69,43 @@ async def handle_message(services: Services, event) -> None:
     theft = left_caller or understanding.intent == Intent.THEFT_REPORT
     if understanding.story in {StoryType.GOODS_DISPUTE, StoryType.PRIVATE_DISPUTE}:
         theft = False
+    language = reply_language(payload["text"], understanding.language)
 
+    if not theft and (
+        understanding.intent == Intent.RELEASE_REQUEST or looks_like_release(payload["text"])
+    ):
+        from app.engine.release import handle_release
+
+        await handle_release(services, event, payload, understanding)
+        return
+    if not theft and (
+        understanding.intent == Intent.QUESTION or looks_like_question(payload["text"])
+    ):
+        text = await answer_from_documents(services, event.run_id, payload, language)
+        text = safe_reply(
+            text,
+            language=language,
+            customer_accounts=payload["customer"]["accounts"],
+            owner=True,
+        )
+        try:
+            await services.city.reply(payload["run_id"], payload["id"], text)
+        except CityError as error:
+            logger.warning("Could not reply to %s: %s", payload["id"], error)
+        return
     if not theft:
-        await _reply_without_case(services, payload, understanding.language)
+        await _reply_without_case(services, payload, language)
         return
 
     case = await _open_case(services, event, payload, understanding, transfer)
+    if payload.get("attachments"):
+        await read_attachments(
+            services,
+            event.run_id,
+            payload["run_id"],
+            case.id,
+            payload["attachments"],
+        )
     if transfer is None:
         await _note(services, case, event.at, "LOOKUP", "The claimed transfer was not found")
         await _ask(services, case, "TRANSACTION_ID")
@@ -90,13 +125,38 @@ async def handle_action_result(services: Services, event) -> None:
         action.status = "DONE"
         action.result = result
         case = await session.get_one(Case, action.case_id)
+        listed = action.type == "LIST_REQUESTS"
         if action.type == "ASK_CALLER" and result.get("status") == "AVAILABLE":
             if result.get("evidence_id"):
                 if action.body.get("info") == "POLICE_REPORT":
                     files = result.get("attachments") or []
                     case.police_report_id = files[0]["id"] if files else result["evidence_id"]
+                    police_files = files
                 else:
                     case.statement_id = result["evidence_id"]
+                    police_files = []
+        else:
+            police_files = []
+        if action.type == "CONFIRM_FREEZE" and result.get("status") == "ACCEPTED":
+            freeze = await session.scalar(
+                select(Freeze).where(
+                    Freeze.run_id == event.run_id,
+                    Freeze.city_freeze_id == action.body.get("freeze_id"),
+                )
+            )
+            if freeze:
+                freeze.kind = "PERMANENT"
+                freeze.status = "ACTIVE"
+                freeze.expires_at = None
+        if action.type == "RELEASE_FREEZE" and result.get("status") == "ACCEPTED":
+            freeze = await session.scalar(
+                select(Freeze).where(
+                    Freeze.run_id == event.run_id,
+                    Freeze.city_freeze_id == action.body.get("freeze_id"),
+                )
+            )
+            if freeze:
+                freeze.status = "RELEASED"
         if action.type == "REQUEST_FREEZE" and result.get("status") == "ACCEPTED":
             expires = None
             if result.get("kind") == "TEMPORARY":
@@ -107,7 +167,7 @@ async def handle_action_result(services: Services, event) -> None:
                     case_id=case.id,
                     city_freeze_id=result["freeze_id"],
                     account_id=action.body["account_id"],
-                    bank="",
+                    bank=action.body.get("bank") or "",
                     amount=action.body["amount"],
                     basis=action.body["basis"],
                     kind=result.get("kind") or "PERMANENT",
@@ -118,6 +178,19 @@ async def handle_action_result(services: Services, event) -> None:
             )
             case.amount_frozen += action.body["amount"]
         case_id = case.id
+        city_run_id = event.payload["run_id"]
+    if police_files:
+        readings = await read_attachments(
+            services, event.run_id, city_run_id, case_id, police_files
+        )
+        if readings and not readings[0].matches_records:
+            async with services.sessions.begin() as session:
+                stored = await session.get_one(Case, case_id)
+                stored.police_report_id = None
+    if listed:
+        from app.engine.recover import apply_request_list
+
+        await apply_request_list(services, case_id, result.get("requests") or [])
     await _continue(services, case_id, event.at)
 
 
@@ -134,6 +207,15 @@ async def handle_caller_update(services: Services, event) -> None:
         elif payload.get("evidence_id"):
             case.statement_id = payload["evidence_id"]
         case_id = case.id
+        city_run = payload["run_id"]
+        attachments = payload.get("attachments") or []
+    if attachments:
+        readings = await read_attachments(services, event.run_id, city_run, case_id, attachments)
+        if payload.get("info") == "POLICE_REPORT" and readings and not readings[0].matches_records:
+            logger.warning("Police report %s does not match the case records", readings[0].id)
+            async with services.sessions.begin() as session:
+                stored = await session.get_one(Case, case_id)
+                stored.police_report_id = None
     await _continue(services, case_id, event.at)
 
 
@@ -233,14 +315,25 @@ async def _continue(
         case = await session.get_one(Case, case_id)
         if case.state == "CLOSED":
             return
+        if case.kind == "RELEASE_REQUEST":
+            release_case = case
+        else:
+            release_case = None
         run = await session.get_one(Run, case.run_id)
         flows = list(await session.scalars(select(MoneyFlow).where(MoneyFlow.case_id == case_id)))
         pending = await session.scalar(
             select(func.count()).where(
-                Action.case_id == case_id, Action.status.in_(["SENT", "UNKNOWN", "PENDING"])
+                Action.case_id == case_id,
+                Action.status.in_(["SENT", "UNKNOWN", "PENDING"]),
+                Action.type.in_(["REQUEST_FREEZE", "CONFIRM_FREEZE", "RELEASE_FREEZE", "ESCALATE"]),
             )
         )
     if run.status == "ENDED" and not closing:
+        return
+    if release_case is not None:
+        from app.engine.release import resume_release
+
+        await resume_release(services, release_case, at, closing=closing)
         return
 
     clock = city_clock(run)
@@ -261,9 +354,14 @@ async def _continue(
         flows = list(await session.scalars(select(MoneyFlow).where(MoneyFlow.case_id == case_id)))
         pending = await session.scalar(
             select(func.count()).where(
-                Action.case_id == case_id, Action.status.in_(["SENT", "UNKNOWN", "PENDING"])
+                Action.case_id == case_id,
+                Action.status.in_(["SENT", "UNKNOWN", "PENDING"]),
+                Action.type.in_(["REQUEST_FREEZE", "CONFIRM_FREEZE", "RELEASE_FREEZE", "ESCALATE"]),
             )
         )
+    await _confirm_ready_freezes(services, case, freezes, city_now)
+    async with services.sessions() as session:
+        freezes = list(await session.scalars(select(Freeze).where(Freeze.case_id == case_id)))
     temporary = any(f.kind == "TEMPORARY" and f.status == "ACTIVE" for f in freezes)
     frozen_on = {}
     for freeze in freezes:
@@ -297,6 +395,7 @@ async def _consider_freeze(
         arrived_at=flow.arrived_at,
         phone=account.get("phone"),
         sim_changed=account.get("sim_changed"),
+        victim_accounts=frozenset(case.customer_accounts or []),
     )
     found = signals_for(facts)
     innocent = innocent_explanation(found, facts.account_type)
@@ -488,7 +587,7 @@ async def _open_case(services, event, payload, understanding, transfer) -> Case:
                 customer_id=payload["customer"]["id"],
                 customer_name=payload["customer"]["name"],
                 customer_accounts=payload["customer"]["accounts"],
-                language=understanding.language,
+                language=reply_language(payload["text"], understanding.language),
                 summary=understanding.summary,
                 transfer_ref=transfer["ref"] if transfer else payload.get("transfer_ref"),
                 opened_at=event.at,
@@ -538,6 +637,13 @@ async def _reply_without_case(services: Services, payload: dict, language: str) 
         Language.BANGLISH: "Apnar message peyechi. Eta churir ovijog hisebe dekha jayni.",
         Language.ENGLISH: "We received your message. It does not look like a theft report.",
     }.get(language, "We received your message.")
+    owner = bool(payload["customer"]["accounts"])
+    text = safe_reply(
+        text,
+        language=language,
+        customer_accounts=payload["customer"]["accounts"],
+        owner=owner,
+    )
     try:
         await services.city.reply(payload["run_id"], payload["id"], text)
     except CityError as error:
@@ -635,7 +741,10 @@ async def _close(
 ) -> None:
     permanent = sum(f.amount for f in freezes if f.kind == "PERMANENT" and f.status == "ACTIVE")
     stolen = case.amount_stolen
-    if stolen and permanent >= stolen:
+    if case.kind == "RELEASE_REQUEST":
+        released = any(f.status == "RELEASED" for f in freezes)
+        outcome = "RELEASED" if released else "RELEASE_REFUSED"
+    elif stolen and permanent >= stolen:
         outcome = "RECOVERED"
     elif permanent:
         outcome = "PARTIAL"
@@ -645,6 +754,7 @@ async def _close(
         outcome = "REJECTED"
     language = case.language if case.language in set(Language) else Language.ENGLISH
     llm = create_llm_service()
+    owner = bool(case.customer_accounts)
     try:
         texts = (
             await llm.write_closing(
@@ -673,6 +783,12 @@ async def _close(
         ).output
     evidence = [case.transfer_ref] if case.transfer_ref else []
     evidence.extend(f.city_freeze_id for f in freezes)
+    caller_message = safe_reply(
+        texts.message_to_caller,
+        language=language,
+        customer_accounts=list(case.customer_accounts or []),
+        owner=owner,
+    )
     city_run = await _city_run(services, case.run_id)
     try:
         await services.city.close_case(
@@ -680,7 +796,7 @@ async def _close(
             case.city_case_id,
             {
                 "outcome": outcome,
-                "message_to_caller": texts.message_to_caller,
+                "message_to_caller": caller_message,
                 "report_to_bank": texts.report_to_bank,
                 "evidence": evidence,
             },
@@ -696,7 +812,7 @@ async def _close(
         stored.outcome = outcome
         stored.closed_at = at
         stored.amount_frozen = permanent
-        stored.message_to_caller = texts.message_to_caller
+        stored.message_to_caller = caller_message
         stored.report_to_bank = texts.report_to_bank
 
 
@@ -806,6 +922,77 @@ async def _covered_amount(services, case_id, account_id) -> int:
         elif row.status == "DONE" and (row.result or {}).get("status") == "ACCEPTED":
             total += int(row.body.get("amount") or 0)
     return total
+
+
+async def _confirm_ready_freezes(services, case, freezes, city_now) -> None:
+    for freeze in freezes:
+        if freeze.kind != "TEMPORARY" or freeze.status not in {"ACTIVE", "UNDER_REVIEW"}:
+            continue
+        async with services.sessions() as session:
+            already = await session.scalar(
+                select(Action).where(
+                    Action.case_id == case.id,
+                    Action.type == "CONFIRM_FREEZE",
+                    Action.status.in_(["SENT", "DONE", "PENDING"]),
+                )
+            )
+        if already and already.body.get("freeze_id") == freeze.city_freeze_id:
+            continue
+        policies = await policies_for(services, case.run_id, freeze.bank or case.caller_bank)
+        confirm = next((p for p in policies if p.action == "CONFIRM"), None)
+        evidence = list(freeze.evidence)
+        if case.police_report_id and case.police_report_id not in evidence:
+            evidence.append(case.police_report_id)
+        if freeze.amount > 25000 and not case.police_report_id:
+            if not case.asked_police:
+                await _ask(services, case, "POLICE_REPORT")
+            if freeze.expires_at and city_now >= freeze.expires_at - timedelta(minutes=10):
+                await _send_action(
+                    services,
+                    case,
+                    {
+                        "type": "REQUEST_FREEZE",
+                        "account_id": freeze.account_id,
+                        "amount": freeze.amount,
+                        "basis": freeze.basis,
+                        "evidence": evidence,
+                    },
+                    Priority.FREEZE,
+                )
+            continue
+        await _send_action(
+            services,
+            case,
+            {
+                "type": "CONFIRM_FREEZE",
+                "freeze_id": freeze.city_freeze_id,
+                "basis": confirm.basis if confirm else freeze.basis,
+                "evidence": evidence,
+            },
+            Priority.FREEZE,
+        )
+
+
+async def handle_rule_change(services: Services, event) -> None:
+    from app.rules.load import load_run_documents
+
+    run_city = await _city_run(services, event.run_id)
+    await load_run_documents(services, event.run_id, run_city)
+    for freeze_id in event.payload.get("freezes_under_review") or []:
+        async with services.sessions.begin() as session:
+            freeze = await session.scalar(
+                select(Freeze).where(
+                    Freeze.run_id == event.run_id, Freeze.city_freeze_id == freeze_id
+                )
+            )
+            if freeze is None:
+                continue
+            freeze.status = "UNDER_REVIEW"
+            case = await session.get_one(Case, freeze.case_id)
+            if case.state == "CLOSED":
+                case.state = "MONITORING"
+            case_id = case.id
+        await _continue(services, case_id, event.at)
 
 
 async def _has_open_freeze_work(services, case_id) -> bool:

@@ -18,6 +18,7 @@ class AccountFacts:
     phone: str | None = None
     sim_changed: str | None = None
     other_phones: frozenset[str] = frozenset()
+    victim_accounts: frozenset[str] = frozenset()
 
 
 def signals_for(facts: AccountFacts) -> list[Signal]:
@@ -42,6 +43,30 @@ def signals_for(facts: AccountFacts) -> list[Signal]:
                 name="MONEY_STAYED",
                 direction=SignalDirection.INNOCENT,
                 detail="The stolen money is still in the account",
+            )
+        )
+
+    earlier_from_victim = [
+        t
+        for t in facts.transfers
+        if t["dir"] == "IN"
+        and t.get("other") in facts.victim_accounts
+        and datetime.fromisoformat(t["at"]) < facts.arrived_at
+    ]
+    arrived = [
+        t
+        for t in facts.transfers
+        if t["dir"] == "IN" and datetime.fromisoformat(t["at"]) == facts.arrived_at
+    ]
+    first_payment = any(t.get("dealt_before") is False for t in arrived) or (
+        facts.victim_accounts and not earlier_from_victim and facts.view == "FULL"
+    )
+    if first_payment:
+        found.append(
+            Signal(
+                name="FIRST_PAYMENT",
+                direction=SignalDirection.SUSPICIOUS,
+                detail="This is the first payment from the victim's account",
             )
         )
 
