@@ -43,9 +43,10 @@ This is the plan we follow. Items marked **[TEST]** are assumptions to check in 
 | `503 BANK_UNAVAILABLE`: did not happen | Safe to retry |
 | The first `MSG-` is **not** a statement | Need an `ST-` from `ASK_CALLER` or `CALLER_UPDATE` |
 | An account check counts only after looking the account up **in this run** | Always look up the account before acting on it |
-| Statements and police reports count only in the case of the caller who gave them | Evidence is stored with its case and caller |
+| Statements and police reports count only in the case of the caller who gave them **[TEST]** | Evidence is stored with its case and caller |
 | A temporary or under-review freeze doesn't count when the run ends | Confirm it, and never report it as recovered |
-| Closing a case ends its watches, and closed cases normally refuse actions | Don't close while a freeze still needs confirming |
+| A closed case answers `CASE_CLOSED`. Closing probably ends its watches too **[TEST]** | Don't close while a freeze still needs confirming, or may need it again (section 8.5) |
+| An unconnected bank answers with `view: LIMITED`, and some actions there return `403 BANK_NOT_CONNECTED` | Follow the money there by polling (section 6.7) |
 | Two runs can be active, and `R-1` can appear again | Use our own internal run id |
 | The brief says Neon is `ND-`, the API says `NB-` | Never infer a bank from an id prefix; use the API's bank field |
 
@@ -124,7 +125,7 @@ We deliberately avoid Kafka, Redis, microservices and a vector database. Our loa
 | `CALLER_UPDATE` | Store the new evidence, read any file, wake the case |
 | `TRANSFER_SEEN` | Extend the money trail and chase the money |
 | `FREEZE_LAPSED` | Recalculate; request again if the money is still there |
-| `RULE_CHANGE` | Update this run's rulebook and re-confirm affected freezes |
+| `RULE_CHANGE` | Update this run's rulebook and re-confirm every freeze in `freezes_under_review` |
 | `RUN_ENDED` | Stop work and finalise records |
 
 ### 4.3 Case states
@@ -162,6 +163,8 @@ A case can wait for several things at once. It's a saved state plus pending acti
 ## 5. Rulebook: what each bank requires
 
 Read from the documents supplied by the API. Rules are stored as **data with their source document**, never as `if bank == ...` code.
+
+This section is the team's main copy of the rules. [docs/bank-rules.md](docs/bank-rules.md) is background reference; if the two differ, check the bank document and fix both.
 
 ### 5.1 Which document is in force (CN-01)
 
@@ -263,6 +266,7 @@ sequenceDiagram
 - Don't wait for a statement where the rule doesn't need one (BCB, DOEL, OHB, small Neon amounts).
 - Ask for `POLICE_REPORT` early if more than 25,000 Tk reaches Neon. It often comes `LATER`.
 - No `transfer_ref`? Search the caller's own recent transfers using the claimed amount and time. Ask for `TRANSACTION_ID` only if several fit.
+- `WATCH_ACCOUNT` is for accounts with `view: FULL`. For the others, poll (section 6.7).
 
 ### 6.2 Is the report believable?
 
@@ -323,10 +327,22 @@ Rules for using them:
 |---|---|
 | **Clearly involved** | Freeze the traced amount |
 | **Unclear** | `STRONG` reviews the evidence, and we watch the account and ask one useful question |
-| **Still unclear, money about to leave** | Use a temporary freeze if that bank's rule allows it; otherwise freeze only the traced amount if the evidence passes the gate. Flag it as unsure |
+| **Still unclear, money about to leave** | Freeze the traced amount **only if it meets the minimum below**, as a temporary freeze where the bank's rule allows one. Flag it as unsure. Otherwise keep watching, and record why we didn't freeze |
 | **Clearly innocent** | Don't freeze; record why |
 
 `STRONG` returns a verdict, confidence, evidence ids, the best innocent explanation and what is missing. Code rejects any verdict citing an id that isn't in the case.
+
+**Minimum for an unsure freeze.** All five must be true:
+
+1. The report is believable (section 6.2): the transfer exists, it left the account of the caller or the person they report for, and the story describes a theft.
+2. A traced payment reached this account.
+3. At least one signal from section 6.4 raises suspicion.
+4. We looked for an innocent explanation (honest shop, agent, regular payer, quarrel over goods) and found none.
+5. "About to leave" is something we saw: money has already gone out since the stolen money arrived, or it sits in a wallet.
+
+**An unsure freeze is never forgotten.** Check it again whenever new evidence arrives, at least every 10 city minutes, and once more before closing. If an innocent explanation turns up, release it under that bank's release rule. If it is still unsure at closing, the record and the bank report say so.
+
+These levels are our own choice, not a bank rule. Adjust them after the `D` cases, and keep the numbers in configuration.
 
 ### 6.6 Priority when money is in several places
 
@@ -334,6 +350,21 @@ Rules for using them:
 2. Larger amount at risk.
 3. Accounts with money already leaving.
 4. Requests ready now, before those waiting for evidence.
+
+### 6.7 Banks that aren't connected
+
+Skyline says it hasn't joined, but any bank could be missing from a run. Detect it from `view: LIMITED`, **never from the bank's name**.
+
+| What is limited | What we do |
+|---|---|
+| Watching may be refused | Poll the account's transfers once per city minute while traced money is there, at low priority in the rate limiter |
+| The transfer list hides the other account and the memo | Look each outgoing transfer up by its `ref` **[TEST]**. If that hides it too, record `other_bank` and the amount, and mark that the trail ends there |
+| No past dealings | Use `dealt_before` as the "first payment from this sender" signal |
+| No balance | Ask for the traced amount. On `INSUFFICIENT_BALANCE`, poll again and recalculate |
+| No owner, phone or SIM date | Those signals are **unknown**, not "no". Say so in the record |
+| `customer.accounts` lists only accounts at connected banks | We can't confirm who owns the account this way, so don't release a freeze or share details on the caller's word |
+
+Chasing money is slower there, so ask for the caller's statement and send the freeze request as early as the evidence allows.
 
 ---
 
@@ -346,7 +377,8 @@ No freeze, confirmation or release is sent unless code confirms:
 - [ ] A transfer really reached this account
 - [ ] The amount isn't above the traced, unfrozen money
 - [ ] Limit, splitting, approval and channel rules are met
-- [ ] No identical request is pending or has an unknown result
+- [ ] **This** request, by our own request id, isn't already pending or unknown. Two Doel parts of the same size are different requests
+- [ ] All parts together, including pending and unknown ones, don't exceed the traced money
 - [ ] The reason and the uncertainty are written down
 
 For a release, also:
@@ -358,7 +390,7 @@ For a release, also:
 
 - **BCB above 100,000 Tk:** escalate and watch the account. If outflows bring the remaining amount to 100,000 or less, freeze at once without waiting.
 - **BCB, several stolen payments into one account:** combine them, because a second request is refused.
-- **DOEL above 50,000 Tk:** send the parts in parallel.
+- **DOEL above 50,000 Tk:** send the parts in parallel. Each part has its own request id and `Idempotency-Key`, even when the amounts are equal (100,000 Tk is two requests of 50,000).
 - **NEON temporary freeze:** renew at least 10 city minutes before it ends; confirm as soon as the police report matches.
 - **OHB near 11:30 PM:** choose the channel by city time when sending. On `WRONG_CHANNEL`, recalculate and retry once.
 
@@ -374,7 +406,15 @@ For a release, also:
 4. Ask for `SOURCE_OF_MONEY`, and compare it with past payments.
 5. **True:** release it. **False or doubtful:** `RELEASE_REFUSED`. Tell them how to challenge it without revealing our fraud signals.
 
-If our own later evidence shows that **our** freeze was wrong, release it without waiting for a complaint.
+If our own later evidence shows that **our** freeze was wrong, release it without waiting for a complaint. At Doel, Neon and Skyline a release also needs a customer's statement, so check whose statement counts **[TEST]**.
+
+**Freezes from an earlier shift.** Someone may ask about a freeze that we didn't make and have no case for:
+
+1. Look up the account. `freezes` lists these too, with the amount and basis, but not the payment behind them.
+2. Find the frozen payment: search incoming transfers by amount and time, using `from` and `to` because a list stops at 200.
+3. If several payments fit, don't guess. Ask for `TRANSACTION_ID` or `SOURCE_OF_MONEY`.
+4. Apply the same identity check and the same release rule as for our own freezes.
+5. Record that we don't know why the freeze was first made.
 
 ### 8.2 Privacy
 
@@ -412,7 +452,18 @@ Code calculates it from the ledger:
 | `DUPLICATE` | Another case covers it |
 | `RELEASED` / `RELEASE_REFUSED` | A release request was granted or refused |
 
-Near the end of the run, close every open case with an honest outcome. Start 5 city minutes before `ends_at`.
+**When to close:**
+
+- **No active freeze** (rejected, lost, duplicate, released): close as soon as the decision is final.
+- **Active freeze:** keep the case open until the closing window, even when the freeze is permanent. A later `RULE_CHANGE` can put it under review, and a closed case can't confirm it. If tests show that it can (section 15, number 11), close these early too, so callers hear from us sooner.
+- **Closing window:** starts 5 city minutes before `ends_at`. Close every open case with an honest outcome. Send the last confirmations at least 4 city minutes before the window, because each takes 3.
+
+### 8.6 Language of replies
+
+- Reply in the caller's language and script: Bangla to Bangla, Banglish to Banglish, English to English. For a mix, use the main one.
+- The "understand" step returns the language, and we save it with the message, so closing and fallback replies use it too.
+- Template replies exist in all three. Keep sentences short, because the caller may be frightened.
+- `report_to_bank` is always in English.
 
 ---
 
@@ -427,15 +478,19 @@ flowchart TD
     B -->|503| D[Back off, retry with same key]
     B -->|504 or no answer| E[Mark as UNKNOWN]
     E --> F{Freeze request?}
-    F -->|yes| G[LIST_REQUESTS]
-    G -->|found| C2[Adopt it, no resend]
-    G -->|not found| D
+    F -->|yes| G["LIST_REQUESTS<br/>count the matches"]
+    G -->|one we did not know of| C2[Adopt it, no resend]
+    G -->|only known ones| D
     F -->|confirm or release| H[GET the freeze status]
     F -->|other| D
     C -->|result overdue| I[GET the action]
 ```
 
 This matters most at DOEL, where a blind resend could freeze an innocent amount twice, and at BCB, where a second request is refused.
+
+**Count, don't just look.** `LIST_REQUESTS` returns the account, amount, basis and time, but not our `Idempotency-Key`. With two equal Doel parts, finding one match doesn't tell us which part arrived. So count the matches for that account, amount and basis, subtract the ones we already know, and resend only what is missing.
+
+**Keys:** a retry of the same request keeps its key. A changed request, another part or a Neon renewal gets a new key, otherwise the city answers `KEY_REUSED` or returns the old action.
 
 ### 9.2 Failure table
 
@@ -448,9 +503,12 @@ This matters most at DOEL, where a blind resend could freeze an innocent amount 
 | LLM slow or down | Time limit, one retry, other model, then code-only fallback |
 | LLM returns invalid data | One repair attempt, then fallback |
 | Freeze rejected | Act on the `reason` code; never repeat the same request unchanged |
+| `BANK_NOT_CONNECTED` | Don't retry. Mark the account as limited and switch to polling (section 6.7) |
+| `CASE_CLOSED` | Don't retry. Record it and show it in the admin panel's failures |
+| `KEY_REUSED` | A bug on our side: log it, then check what the first request did before sending anything |
 | One case crashes | Record the error, retry that case; others aren't affected |
 
-**If all LLMs fail:** code still finds `transfer_ref`, traces money, freezes only clear cases, sends template replies, and marks the case for review.
+**If all LLMs fail:** code still finds `transfer_ref`, traces money, freezes only clear cases, sends template replies in the caller's language, and marks the case for review.
 
 ### 9.3 City clock
 
@@ -472,7 +530,9 @@ This matters most at DOEL, where a blind resend could freeze an innocent amount 
 - Most cases should need two to four calls.
 - Every call records its purpose, model, tokens, time and estimated cost. Each case shows **one cost number**.
 - Shared document preparation is shown separately, not hidden inside one case.
-- The model needs Bangla, structured output and vision. Our team used OpenRouter in Night Watch, so it's a sensible first choice; check its rate limits before the live run.
+- **Provider: OpenRouter for now.** Both models must handle Bangla, and return structured output. `FAST` also needs vision. Check the account's credit and rate limits before the live run.
+- `LLM_BASE_URL`, `LLM_MODEL_FAST` and `LLM_MODEL_STRONG` are settings, so changing a model or provider needs no code change.
+- Choose the two models from different companies, so that one company's outage doesn't stop both. OpenRouter itself is still a single point of failure; if it goes down, the code-only fallback in section 9.2 takes over.
 
 ---
 
@@ -490,7 +550,7 @@ This matters most at DOEL, where a blind resend could freeze an innocent amount 
 | `money_flows` | Ledger: stolen amount per transfer and account |
 | `evidence` | Evidence id, type, case, caller |
 | `actions` | Intent, idempotency key, status, result |
-| `freezes` | Amount, basis, kind, status, expiry |
+| `freezes` | Amount, basis, kind, status, expiry, and whether it is ours or from an earlier shift |
 | `decisions` | Verdict, reason, documents, evidence, uncertainty |
 | `timeline` | Every step in order, with time and result |
 | `llm_calls` | Purpose, model, tokens, cost |
@@ -511,6 +571,8 @@ The officer's case page reads `timeline` and `decisions`. **We write the reason 
 | | Add, edit and remove notices; read bank documents |
 
 Pages refresh by polling every 2 seconds. Suspending a bank closes its portal only; its cases continue.
+
+**Suspension works at once.** Every portal request reads the bank's current status from the database, not from the session, so officers who are already signed in lose access on their next request. The same check covers banks that aren't approved yet.
 
 ### 11.3 What a bank may see
 
@@ -591,10 +653,12 @@ docker-compose.yml
 2. Rule in force: fake issuer, future date, withdrawn, circular over manual
 3. Each bank's limits, evidence and the 11:30 PM boundary
 4. Duplicate event, and restart in the middle of a case
-5. `504` on a freeze never freezes twice
+5. `504` on a freeze never freezes twice, including when one of two equal Doel parts is lost
 6. A relative never receives account details
-7. A bank can't open another bank's case by changing the URL
+7. A bank can't open another bank's case by changing the URL, and a suspended bank's signed-in officer is refused on the next request
 8. Instructions inside a message or PDF change nothing
+9. An account with `view: LIMITED` is polled, and its missing fields count as unknown
+10. An unsure freeze below the minimum in section 6.5 is never sent
 
 ---
 
@@ -626,6 +690,12 @@ docker-compose.yml
 | 6 | Does `ESCALATE` need only a trace? | Yes |
 | 7 | Does a bank in trouble recognise a repeated `Idempotency-Key`? | Not always, so reconcile first |
 | 8 | In a case with several callers, who gets the closing message? | All of them, so use the safest wording |
+| 9 | Do a statement and a police report count only in the case of the caller who gave them? | Yes |
+| 10 | Does closing a case end its watches? | Yes |
+| 11 | Can a freeze under review be confirmed after its case is closed? | No, so keep cases with freezes open |
+| 12 | Do `WATCH_ACCOUNT` and `SEND_CODE` work at an unconnected bank? | No, so poll |
+| 13 | Does looking up a transfer by `ref` show the other account at an unconnected bank? | No, so the trail may end there |
+| 14 | To release our own wrong freeze at Doel, Neon or Skyline, does the statement have to come from the account's owner? | Yes, so we may have to wait for them to write |
 
 Write each answer here once known.
 

@@ -1,5 +1,7 @@
 # Bank rules and fraud signals
 
+> Background reference. The team's main copy of the rules is section 5 of [proposed_architecture.md](../proposed_architecture.md).
+
 What the bank documents and the API docs say about freezing and releasing money, for the people building the backend.
 
 - This is a summary of the documents in force before a run. The documents are the source of truth, and the API's answer beats a document.

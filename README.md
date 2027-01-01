@@ -15,6 +15,7 @@ The full brief is in [problemset/problemset.md](problemset/problemset.md), and o
 ## Local setup
 
 1. Copy `.env.example` to `.env` and choose a `POSTGRES_PASSWORD`. Use the same password in `DATABASE_URL`.
+   If port 5432 is already in use, change `POSTGRES_PORT` and the port in `DATABASE_URL`.
 2. Start the Test Runner:
 
    ```
