@@ -94,6 +94,12 @@ async def freeze_lapsed(services: Services, event: Event) -> None:
     await handle_freeze_lapsed(services, event)
 
 
+async def rule_change(services: Services, event: Event) -> None:
+    from app.engine.theft import handle_rule_change
+
+    await handle_rule_change(services, event)
+
+
 async def run_ended(services: Services, event: Event) -> None:
     from sqlalchemy import select
 
@@ -129,5 +135,6 @@ HANDLERS: dict[str, Handler] = {
     "CALLER_UPDATE": caller_update,
     "TRANSFER_SEEN": transfer_seen,
     "FREEZE_LAPSED": freeze_lapsed,
+    "RULE_CHANGE": rule_change,
     "RUN_ENDED": run_ended,
 }

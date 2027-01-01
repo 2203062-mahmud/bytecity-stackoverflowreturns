@@ -1,6 +1,6 @@
 # API reference
 
-**Status: design contract.** `POST /events` and `GET /healthz` are built. The portal endpoints are not built yet. Backend and front end both follow this file; if the code must differ, change this file in the same commit.
+**Status: design contract.** The event API, health check and portal API are built. Backend and front end both follow this file; if the code must differ, change this file in the same commit.
 
 | Part | What it covers | Who uses it |
 | --- | --- | --- |

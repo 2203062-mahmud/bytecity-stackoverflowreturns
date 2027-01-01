@@ -65,6 +65,9 @@ class Dispatcher:
                 if not resumed:
                     await self._resume_cases(run_id)
                     resumed = True
+                from app.engine.recover import recover_run
+
+                await recover_run(self._services, run_id)
                 await self._close_due_cases(run_id)
                 async with self._services.sessions() as session:
                     if (await session.get_one(Run, run_id)).status == RunStatus.ENDED:
