@@ -34,6 +34,7 @@ def create_app(settings: Settings | None = None, city: CityClient | None = None)
         dispatcher = Dispatcher(Services(database.sessions, client, llm))
         app.state.settings = settings
         app.state.database = database
+        app.state.city = client
         app.state.dispatcher = dispatcher
         await ensure_admin(
             database.sessions,

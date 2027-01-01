@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
+from fastapi.responses import Response
 from sqlalchemy import func, select
 
 from app.api.errors import ApiError
@@ -636,6 +637,16 @@ async def list_documents(request: Request, run_id: str | None = None) -> dict:
         "limit": 20,
         "offset": 0,
     }
+
+
+@router.get("/api/documents/{document_id}/file")
+async def document_file(document_id: str, request: Request) -> Response:
+    await require_officer(request)
+    try:
+        content = await request.app.state.city.document_file(document_id)
+    except Exception:
+        raise ApiError(404, "NOT_FOUND", "There is no file for this document.") from None
+    return Response(content, media_type="application/pdf")
 
 
 @router.get("/api/documents/{document_id}")
