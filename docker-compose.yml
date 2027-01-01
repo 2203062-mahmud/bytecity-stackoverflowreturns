@@ -15,5 +15,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # The backend, which also serves the front end. Its other settings come from .env.
+  backend:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside a container, 127.0.0.1 is the container itself, so these two differ from .env.
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      CITY_URL: ${DOCKER_CITY_URL:-${CITY_URL}}
+      PORT: 8000
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres-data:
