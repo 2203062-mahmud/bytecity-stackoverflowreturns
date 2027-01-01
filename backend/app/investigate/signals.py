@@ -5,6 +5,10 @@ from datetime import datetime, timedelta
 
 from app.llm.contract import Signal, SignalDirection
 
+# Many strangers and money that quickly moves on are ordinary for these, so code alone never
+# calls them involved.
+BUSY_BY_NATURE = {"AGENT", "BUSINESS", "MERCHANT"}
+
 
 @dataclass(frozen=True)
 class AccountFacts:

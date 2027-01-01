@@ -1,135 +1,238 @@
-"""Handles a request to release a freeze."""
+"""Handles a request to release a freeze: check the explanation, then release or refuse."""
 
 import logging
-from datetime import datetime
+import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
+from app.city.errors import CityError
 from app.city.rate_limit import Priority
-from app.db.models import Case, Freeze
+from app.db.models import Action, Case, Decision, Freeze, RulePolicyRow
+from app.engine.action_log import actions_of, answer_status, is_open
 from app.engine.handlers import Services
-from app.engine.theft import _account, _ask, _city_run, _close, _open_case, _send_action
+from app.engine.theft import (
+    _account,
+    _account_transfers,
+    _city_run,
+    _close,
+    _open_case,
+    _send_action,
+    account_facts,
+    active_freezes,
+)
+from app.investigate.release_check import (
+    ReleaseDecision,
+    earlier_payments,
+    find_frozen_payment,
+    weigh_release,
+)
+from app.llm.contract import (
+    BankRecord,
+    CallerAnswerInput,
+    CallerAnswerReading,
+    LLMUnavailableError,
+    Verdict,
+)
+from app.llm.fallback import FallbackLLMService
 from app.rules.load import policies_for
 
 logger = logging.getLogger(__name__)
 
+MAX_RECORDS = 20
+
 
 async def handle_release(services: Services, event, payload, understanding) -> None:
-    case = await _open_case(services, event, payload, understanding, None)
+    opened = await _open_case(services, event, payload, understanding, None)
     async with services.sessions.begin() as session:
-        stored = await session.get_one(Case, case.id)
-        stored.kind = "RELEASE_REQUEST"
-        stored.state = "VERIFYING"
-    city_run = await _city_run(services, case.run_id)
-    owned = list(payload["customer"]["accounts"])
-    target = None
-    for account_id in owned:
-        record = await _account(services, case.run_id, city_run, account_id)
-        freezes = record.get("freezes") or record.get("own_freezes") or []
-        if freezes:
-            target = (account_id, record, freezes[0])
-            break
-    if target is None:
-        await _ask(services, case, "RECENT_ACTIVITY")
-        return
-    account_id, record, freeze = target
-    if account_id not in owned:
-        await _refuse(services, case, event.at, "The caller does not own this account")
-        return
-    if not case.statement_id:
-        await _ask(services, case, "SOURCE_OF_MONEY")
-        return
-    policies = await policies_for(services, case.run_id, record["bank"])
-    release = next((p for p in policies if p.action == "RELEASE"), None)
-    evidence = [account_id]
-    if case.statement_id:
-        evidence.append(case.statement_id)
-    freeze_id = freeze.get("freeze_id") or freeze.get("id")
-    if not freeze_id or release is None:
-        await _refuse(
-            services, case, event.at, "The release rule or the freeze could not be confirmed"
-        )
-        return
-    await _send_action(
-        services,
-        case,
-        {
-            "type": "RELEASE_FREEZE",
-            "freeze_id": freeze_id,
-            "reason": "The caller's explanation matches the account records.",
-            "evidence": evidence,
-        },
-        Priority.FREEZE,
-    )
+        case = await session.get_one(Case, opened.id)
+        case.kind = "RELEASE_REQUEST"
+        case.state = "VERIFYING"
+    await resume_release(services, case, event.at, closing=False)
 
 
 async def resume_release(services: Services, case: Case, at: datetime, *, closing: bool) -> None:
-    from sqlalchemy import select
-
-    from app.db.models import Action
-
-    async with services.sessions() as session:
-        pending = await session.scalar(
-            select(Action).where(
-                Action.case_id == case.id,
-                Action.status.in_(["SENT", "PENDING", "UNKNOWN"]),
-            )
-        )
-        released = await session.scalar(
-            select(Action).where(
-                Action.case_id == case.id,
-                Action.type == "RELEASE_FREEZE",
-                Action.status == "DONE",
-            )
-        )
-    if pending and not closing:
+    """Take the next step. What was already asked and sent shows where the case stands."""
+    releases = await actions_of(services, case.id, "RELEASE_FREEZE")
+    if any(is_open(action) for action in releases):
+        return  # The bank answers in 2 minutes, well before the run ends.
+    if releases:
+        released = any(answer_status(action) == "ACCEPTED" for action in releases)
+        await _finish(services, case, at, released, _bank_answers(releases))
         return
-    if released and (released.result or {}).get("status") == "ACCEPTED":
-        await _close(services, case, [], [], at)
+
+    # Only the caller's own accounts, because they passed no check for any other.
+    accounts = await _frozen_accounts(services, case)
+    if not accounts:
+        await _finish(services, case, at, False, "No freeze was found on the caller's accounts.")
         return
-    if case.statement_id:
-        await handle_release_existing(services, case, at)
+    answer = await _source_of_money(services, case)
+    if answer is None and not closing:
         return
-    if closing:
-        await _close(services, case, [], [], at)
+    reasons = []
+    sent = False
+    for account in accounts:
+        for freeze in active_freezes(account):
+            decision = await _decide_release(services, case, account, freeze, answer)
+            reasons.append(decision.reason)
+            sent = sent or decision.release
+    if not sent:
+        await _finish(services, case, at, False, ". ".join(reasons))
 
 
-async def handle_release_existing(services: Services, case: Case, at: datetime) -> None:
+async def _finish(services: Services, case: Case, at: datetime, released: bool, note: str) -> None:
+    outcome = "RELEASED" if released else "RELEASE_REFUSED"
+    await _close(services, case, [], [], at, outcome=outcome, note=note)
+
+
+def _bank_answers(releases: list[Action]) -> str:
+    answers = [
+        f"{action.body['freeze_id']}: {answer_status(action) or action.status}"
+        for action in releases
+    ]
+    return f"The bank's answers to our release requests: {', '.join(answers)}."
+
+
+async def _frozen_accounts(services: Services, case: Case) -> list[dict]:
     city_run = await _city_run(services, case.run_id)
-    for account_id in case.customer_accounts:
-        record = await _account(services, case.run_id, city_run, account_id)
-        freezes = record.get("freezes") or record.get("own_freezes") or []
-        if not freezes:
-            continue
-        freeze_id = freezes[0].get("freeze_id") or freezes[0].get("id")
-        evidence = [account_id]
-        if case.statement_id:
-            evidence.append(case.statement_id)
-        await _send_action(
-            services,
-            case,
-            {
-                "type": "RELEASE_FREEZE",
-                "freeze_id": freeze_id,
-                "reason": "The caller's explanation matches the account records.",
-                "evidence": evidence,
-            },
-            Priority.FREEZE,
-        )
-        return
-    await _close(services, case, [], [], at)
+    accounts = [
+        await _account(services, case.run_id, city_run, account_id)
+        for account_id in case.customer_accounts
+    ]
+    return [account for account in accounts if active_freezes(account)]
 
 
-async def finish_release(services: Services, case: Case, at: datetime, released: bool) -> None:
+async def _source_of_money(services: Services, case: Case) -> dict | None:
+    """The caller's answer, empty if they have none. None while we wait for it."""
+    questions = await actions_of(services, case.id, "ASK_CALLER", info="SOURCE_OF_MONEY")
+    if not questions:
+        request = {"type": "ASK_CALLER", "info": "SOURCE_OF_MONEY"}
+        await _send_action(services, case, request, Priority.NORMAL)
+        return None
+    question = questions[-1]
+    if is_open(question) or answer_status(question) == "LATER":
+        return None
+    return question.result if answer_status(question) == "AVAILABLE" else {}
+
+
+async def _decide_release(
+    services: Services, case: Case, account: dict, freeze: dict, answer: dict | None
+) -> ReleaseDecision:
+    policies = await policies_for(services, case.run_id, account["bank"])
+    rule = next((p for p in policies if p.action == "RELEASE"), None)
+    city_run = await _city_run(services, case.run_id)
+    transfers = await _account_transfers(services, case.run_id, city_run, account["account_id"])
+    traces = await _our_traces(services, case.run_id, freeze["freeze_id"])
+    payment = find_frozen_payment(freeze["amount"], traces, transfers)
+
+    reading = None
+    if rule is None:
+        decision = ReleaseDecision(False, "This bank has no release rule in force", unsure=True)
+    elif payment is None:
+        decision = ReleaseDecision(False, "We can't tell which payment was frozen", unsure=True)
+    else:
+        if answer and answer.get("text"):
+            reading = await _compare(services, case, answer["text"], payment, transfers)
+        arrived_at = datetime.fromisoformat(payment["at"])
+        facts = account_facts(account, transfers, payment["amount"], arrived_at)
+        decision = weigh_release(rule, payment, facts, reading)
+
+    statement_id = (answer or {}).get("evidence_id")
+    found = [account["account_id"], payment and payment["ref"], statement_id]
+    evidence = [item for item in found if item]
+    await _record(services, case, account, freeze, rule, decision, evidence, reading)
+    if decision.release:
+        request = {
+            "type": "RELEASE_FREEZE",
+            "freeze_id": freeze["freeze_id"],
+            "reason": f"{rule.basis}: {decision.reason}.",
+            "evidence": evidence,
+        }
+        await _send_action(services, case, request, Priority.FREEZE)
+    return decision
+
+
+async def _our_traces(services: Services, run_id: uuid.UUID, freeze_id: str) -> list[str]:
+    """The payments that we named when we asked for this freeze. None for an earlier shift's."""
     async with services.sessions() as session:
-        freezes = list(await session.scalars(select(Freeze).where(Freeze.case_id == case.id)))
-    case.kind = "RELEASE_REQUEST"
-    # Reuse the theft closer with an explicit outcome by setting amounts.
-    if released:
-        case.amount_stolen = 0
-    await _close(services, case, freezes, [], at)
+        evidence = await session.scalar(
+            select(Freeze.evidence).where(
+                Freeze.run_id == run_id, Freeze.city_freeze_id == freeze_id
+            )
+        )
+    return evidence or []
 
 
-async def _refuse(services: Services, case: Case, at: datetime, reason: str) -> None:
-    logger.info("Release refused for %s: %s", case.city_case_id, reason)
-    await _close(services, case, [], [], at)
+async def _compare(
+    services: Services, case: Case, text: str, payment: dict, transfers: list[dict]
+) -> CallerAnswerReading:
+    """Compare the caller's words with the frozen payment, its sender's past and recent ones."""
+    chosen = [payment, *earlier_payments(payment, transfers)[:MAX_RECORDS], *transfers]
+    rows = list({row["ref"]: row for row in chosen}.values())[:MAX_RECORDS]
+    sender = await _owner_name(services, case, payment.get("other"))
+    question = CallerAnswerInput(
+        info="SOURCE_OF_MONEY",
+        text=text,
+        asked_at=case.opened_at,
+        records=[
+            BankRecord(
+                id=row["ref"],
+                at=datetime.fromisoformat(row["at"]),
+                direction=row["dir"],
+                amount=row["amount"],
+                other=sender
+                if sender and row.get("other") == payment["other"]
+                else row.get("other") or "Unknown",
+                memo=row.get("memo") or "",
+            )
+            for row in rows
+        ],
+    )
+    try:
+        return (await services.llm.read_caller_answer(question)).output
+    except LLMUnavailableError:
+        return (await FallbackLLMService().read_caller_answer(question)).output
+
+
+async def _owner_name(services: Services, case: Case, account_id: str | None) -> str | None:
+    """People name who paid them, but a transfer shows only an account id."""
+    if account_id in {None, "CASH"}:
+        return None
+    city_run = await _city_run(services, case.run_id)
+    try:
+        return (await _account(services, case.run_id, city_run, account_id)).get("owner")
+    except CityError as error:
+        logger.warning("Could not look up the sender: %s", error)
+        return None
+
+
+async def _record(
+    services: Services,
+    case: Case,
+    account: dict,
+    freeze: dict,
+    rule: RulePolicyRow | None,
+    decision: ReleaseDecision,
+    evidence: list[str],
+    reading: CallerAnswerReading | None,
+) -> None:
+    result = "Release" if decision.release else "Not released"
+    explanation = f" {reading.summary}" if reading else ""
+    async with services.sessions.begin() as session:
+        session.add(
+            Decision(
+                run_id=case.run_id,
+                case_id=case.id,
+                at=datetime.now(UTC),
+                type="RELEASE",
+                verdict=Verdict.INNOCENT if decision.release else Verdict.UNCLEAR,
+                reason=f"{result}: {decision.reason}.{explanation}",
+                account_id=account["account_id"],
+                amount=freeze["amount"],
+                basis=rule.basis if rule else None,
+                evidence=evidence,
+                signals=[],
+                unsure=decision.unsure,
+                decided_by="CODE_AND_LLM" if reading else "CODE",
+            )
+        )

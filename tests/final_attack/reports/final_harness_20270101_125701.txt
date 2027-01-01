@@ -1,0 +1,10 @@
+========================================================================
+BYTE CITY FINAL HARNESS REPORT — 2027-01-01T12:57:01+06:00
+========================================================================
+Total checks: 3 | Passed: 3 | Failed: 0
+Webhook latency (n=1): p50=72ms | p95=72ms | max=72ms (SLA <5000ms)
+------------------------------------------------------------------------
+[PASS] SM-01        | Valid CONNECTION_CHECK (no redirect, <5s) [72ms] :: HTTP 200 in 72ms
+[PASS] SM-02        | Missing Authorization header -> 401 [8ms] :: HTTP 401 (expected 401)
+[PASS] SM-03        | Wrong Bearer key (key mix-up) -> 401 [4ms] :: HTTP 401 (expected 401)
+========================================================================

@@ -65,10 +65,11 @@ class Dispatcher:
                 if not resumed:
                     await self._resume_cases(run_id)
                     resumed = True
+                from app.engine.deadlines import work_on_due_cases
                 from app.engine.recover import recover_run
 
                 await recover_run(self._services, run_id)
-                await self._close_due_cases(run_id)
+                await work_on_due_cases(self._services, run_id)
                 async with self._services.sessions() as session:
                     if (await session.get_one(Run, run_id)).status == RunStatus.ENDED:
                         return
@@ -76,7 +77,7 @@ class Dispatcher:
                 logger.exception("The worker of run %s failed and will continue", run_id)
                 await asyncio.sleep(1)
             try:
-                async with asyncio.timeout(IDLE_CHECK_SECONDS):
+                async with asyncio.timeout(await self._idle_seconds(run_id)):
                     await wake.wait()
                 catch_up = False
             except TimeoutError:
@@ -109,30 +110,16 @@ class Dispatcher:
             asked_for_gap = False
             await self._process(event)
 
-    async def _close_due_cases(self, run_id: uuid.UUID) -> None:
-        """In the last 5 city minutes, close every case that is still open."""
-        from datetime import timedelta
+    async def _idle_seconds(self, run_id: uuid.UUID) -> float:
+        """Sleep no longer than the next deadline allows."""
+        from app.engine.deadlines import seconds_until_due
 
-        from app.engine.clock import city_clock
-        from app.engine.theft import continue_case
-
-        async with self._services.sessions() as session:
-            run = await session.get_one(Run, run_id)
-            if run.status != RunStatus.RUNNING or run.ends_at is None:
-                return
-            clock = city_clock(run)
-            if clock is None:
-                return
-            city_now = clock.now(datetime.now(UTC))
-            if city_now < run.ends_at - timedelta(minutes=5):
-                return
-            case_ids = (
-                await session.scalars(
-                    select(Case.id).where(Case.run_id == run_id, Case.state != "CLOSED")
-                )
-            ).all()
-        for case_id in case_ids:
-            await continue_case(self._services, case_id, city_now, closing=True)
+        try:
+            due = await seconds_until_due(self._services, run_id)
+        except Exception:
+            logger.exception("Run %s: could not read the next deadline", run_id)
+            return IDLE_CHECK_SECONDS
+        return IDLE_CHECK_SECONDS if due is None else min(due, IDLE_CHECK_SECONDS)
 
     async def _resume_cases(self, run_id: uuid.UUID) -> None:
         """After a restart, continue cases that were waiting on a result."""

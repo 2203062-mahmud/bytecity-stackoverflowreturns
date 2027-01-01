@@ -57,7 +57,7 @@ def plan_freeze(
         return GateRefusal("No freeze rule in force covers this amount")
 
     # Prefer a permanent rule whose evidence we already have.
-    usable.sort(key=lambda p: (p.kind == "TEMPORARY", p.amount_above or 0))
+    usable.sort(key=_preference)
     chosen = None
     missing: list[str] = []
     for policy in usable:
@@ -88,6 +88,40 @@ def plan_freeze(
     )
 
 
+def plan_confirmation(
+    *,
+    amount: int,
+    kind: str,
+    policies: list[RulePolicyRow],
+    traces: list[str],
+    statement_id: str | None,
+    police_report_id: str | None,
+    approval_id: str | None,
+) -> FreezePlan | GateRefusal:
+    """Which rule now in force can keep a freeze whose own rule was withdrawn?"""
+    confirm = [p for p in policies if p.action == RuleAction.CONFIRM and kind == "TEMPORARY"]
+    rules = confirm or [p for p in policies if p.action == RuleAction.FREEZE]
+    usable = sorted((p for p in rules if _amount_fits(p, amount)), key=_preference)
+    if not usable:
+        return GateRefusal("No rule in force can confirm this freeze")
+    missing: list[str] = []
+    for policy in usable:
+        missing = _missing(policy, traces, True, statement_id, police_report_id, approval_id)
+        if missing:
+            continue
+        return FreezePlan(
+            basis=policy.basis,
+            amount=amount,
+            evidence=_evidence(policy, traces, statement_id, police_report_id, approval_id, True),
+            channel=None,
+            kind="PERMANENT",
+            duration_minutes=None,
+            needs_approval=False,
+            reason=f"Confirm {amount} Tk under {policy.basis}",
+        )
+    return GateRefusal("Missing evidence: " + ", ".join(missing))
+
+
 def split_amounts(amount: int, policies: list[RulePolicyRow]) -> list[int]:
     limits = [p.max_per_request for p in policies if p.action == RuleAction.FREEZE and p.may_split]
     limit = min(limits) if limits else None
@@ -100,6 +134,12 @@ def split_amounts(amount: int, policies: list[RulePolicyRow]) -> list[int]:
         parts.append(part)
         left -= part
     return parts
+
+
+def _preference(policy: RulePolicyRow) -> tuple[bool, bool, int]:
+    """Permanent before temporary, then a circular before a manual (City Notice 1)."""
+    is_circular = "-C" in policy.document_id
+    return policy.kind == "TEMPORARY", not is_circular, policy.amount_above or 0
 
 
 def _amount_fits(policy: RulePolicyRow, amount: int) -> bool:

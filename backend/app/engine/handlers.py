@@ -95,7 +95,7 @@ async def freeze_lapsed(services: Services, event: Event) -> None:
 
 
 async def rule_change(services: Services, event: Event) -> None:
-    from app.engine.theft import handle_rule_change
+    from app.engine.rule_change import handle_rule_change
 
     await handle_rule_change(services, event)
 
