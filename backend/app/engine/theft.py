@@ -397,7 +397,6 @@ async def _judge(services: Services, case: Case, flow: MoneyFlow) -> tuple[Money
         arrived_at=flow.arrived_at,
         phone=account.get("phone"),
         sim_changed=account.get("sim_changed"),
-        victim_accounts=frozenset(case.customer_accounts or []),
         opened=account.get("opened"),
     )
     return flow, await judge_account(services, case, flow, facts)
