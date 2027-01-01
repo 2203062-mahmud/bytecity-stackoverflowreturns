@@ -62,18 +62,18 @@ const iconOf = (type: StepType): IconName => ICON_OF[type] ?? 'info'
 <style scoped>
 .story { display: grid; gap: var(--space-16); }
 .story > button { justify-self: start; }
-li { position: relative; display: grid; grid-template-columns: 4.25rem 1rem 1fr; gap: 0 var(--space-16); padding-bottom: var(--space-16); }
+li { position: relative; display: grid; grid-template-columns: 4.75rem 1rem 1fr; gap: 0 var(--space-16); padding-bottom: var(--space-16); }
 /* The line that joins the steps */
-li:not(:last-child)::before { content: ''; position: absolute; top: 1.25rem; bottom: 0; left: calc(4.25rem + var(--space-16) + 0.5rem); width: 1px; background: var(--border); }
+li:not(:last-child)::before { content: ''; position: absolute; top: 1.5rem; bottom: 0; left: calc(4.75rem + var(--space-16) + 0.5rem); width: 1px; background: var(--border); }
 time { text-align: right; white-space: nowrap; }
-.mark { position: relative; display: grid; place-content: center; height: 1.25rem; color: var(--muted); }
+.mark { position: relative; display: grid; place-content: center; height: 1.5rem; color: var(--muted); }
 .mark.failed { color: var(--critical); }
 .folded { padding-block: var(--space-4); }
 .decision { position: relative; grid-column: 3; margin-top: var(--space-12); margin-bottom: var(--space-8); }
 @media (max-width: 639px) {
   li { grid-template-columns: 1rem 1fr; gap: 0 var(--space-12); }
   li:not(:last-child)::before { left: 0.5rem; }
-  time { grid-column: 2; grid-row: 1; text-align: left; font-size: var(--size-caption); line-height: 1.25rem; }
+  time { grid-column: 2; grid-row: 1; text-align: left; font-size: var(--size-caption); line-height: 1.5rem; }
   .mark { grid-column: 1; grid-row: 1; }
   li > details, li > .step { grid-column: 2; }
   .decision { grid-column: 1 / -1; }

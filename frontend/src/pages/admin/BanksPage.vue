@@ -128,13 +128,13 @@ dd { font-size: var(--size-reading); font-weight: 600; }
 .officers { margin-top: var(--space-8); max-width: 56rem; }
 .officers li { display: grid; grid-template-columns: 1fr 9rem 10rem; align-items: center; gap: var(--space-8) var(--space-24); min-height: 3.5rem; padding-block: var(--space-8); border-top: 1px solid var(--border); }
 
-@media (max-width: 899px) {
+@container page (max-width: 899px) {
   .bank { grid-template-columns: 1fr auto; }
   dl { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(3, auto); justify-content: start; }
   .officers li { grid-template-columns: 1fr auto; }
   .officers button { grid-column: 1 / -1; }
 }
-@media (max-width: 639px) {
+@container page (max-width: 639px) {
   .waiting li { grid-template-columns: 1fr; }
   .buttons { display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--space-4); }
 }

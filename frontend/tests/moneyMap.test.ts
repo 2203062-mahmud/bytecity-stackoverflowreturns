@@ -83,7 +83,7 @@ describe('money map', () => {
       totals,
     }
     expect(drawMoneyMap(map, 1000).width).toBe(1000)
-    expect(drawMoneyMap(map, 100).width).toBe(3 * CARD.width + 2 * 88)
+    expect(drawMoneyMap(map, 100).width).toBe(3 * CARD.width + 2 * 72)
     expect(drawMoneyMap(map, 5000).width).toBe(3 * CARD.width + 2 * 420)
   })
 

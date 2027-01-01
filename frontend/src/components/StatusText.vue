@@ -13,7 +13,7 @@ const icon = computed(() => ICON_OF[label.value.tone])
 </script>
 
 <template>
-  <span class="status" :class="label.tone"><AppIcon v-if="icon" :name="icon" :size="14" />{{ label.text }}</span>
+  <span class="status" :class="label.tone"><AppIcon v-if="icon" :name="icon" :size="16" />{{ label.text }}</span>
 </template>
 
 <style scoped>

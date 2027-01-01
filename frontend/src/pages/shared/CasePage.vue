@@ -71,13 +71,13 @@ const view = ref<'steps' | 'facts'>('steps')
 .back:hover { text-decoration: underline; }
 .map { display: grid; gap: var(--space-16); padding: var(--space-24) var(--gutter); border-bottom: 1px solid var(--border); }
 /* Two panes from edge to edge. The steps keep a readable width inside theirs. */
-.columns { display: grid; grid-template-columns: 1fr clamp(22rem, 27vw, 32rem); min-height: calc(100dvh - var(--bar-height) - 24rem); }
+.columns { display: grid; grid-template-columns: 1fr clamp(22rem, 27cqi, 32rem); min-height: calc(100dvh - 24rem); }
 .columns > .facts { border-left: 1px solid var(--border); }
 .steps { display: grid; align-content: start; gap: var(--space-16); padding: var(--space-24) var(--gutter) var(--space-48); }
 .steps > :deep(.data) { max-width: 80rem; }
 .switch { display: none; }
 
-@media (max-width: 1023px) {
+@container page (max-width: 959px) {
   .switch { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding-inline: var(--gutter); border-bottom: 1px solid var(--border); }
   .switch > button { min-height: 3rem; padding-inline: 0; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-weight: 400; }
   .switch > button[aria-pressed='true'] { border-bottom-color: var(--primary); color: var(--text); font-weight: 600; }

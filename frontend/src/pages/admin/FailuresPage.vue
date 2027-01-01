@@ -62,7 +62,7 @@ const note = computed(() => {
 .time, .case { white-space: nowrap; }
 .what { width: 38%; }
 .solved { width: 30%; }
-@media (max-width: 719px) {
+@container page (max-width: 899px) {
   tr { grid-template: 'time bank' auto 'what what' auto 'solved solved' auto 'case case' auto / 1fr auto; }
   .time { grid-area: time; } .bank { grid-area: bank; } .what { grid-area: what; width: auto; } .solved { grid-area: solved; width: auto; } .case { grid-area: case; }
 }

@@ -36,7 +36,7 @@ const place = ({ x, y }: PlacedNode) => ({ left: `${x}px`, top: `${y}px`, width:
 
 <style scoped>
 /* The space above is for the amounts over the first row of arrows. */
-.window { overflow-x: auto; padding-top: var(--space-24); }
+.window { overflow-x: auto; padding-top: var(--space-32); }
 .money-map { position: relative; }
 svg { position: absolute; inset: 0; overflow: visible; }
 .arrow { fill: none; stroke: var(--outline); }

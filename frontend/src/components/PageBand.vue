@@ -28,8 +28,8 @@ defineSlots<{
 .band { display: grid; gap: var(--space-24); padding: var(--space-24) var(--gutter); background: var(--band); border-bottom: 1px solid var(--border); }
 .band:has(.tools) { padding-bottom: 0; }
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12) var(--space-32); }
-.top p { max-width: 44rem; margin-top: var(--space-4); }
+.top p { max-width: 54rem; text-wrap: pretty; margin-top: var(--space-4); }
 .tools { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0 var(--space-24); }
 .tools > :deep(.selects) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); padding-bottom: var(--space-12); }
-@media (max-width: 719px) { .tools > :deep(.tabs) { width: 100vw; } .tools > :deep(.selects) { padding-top: var(--space-12); } }
+@container page (max-width: 719px) { .tools > :deep(.tabs) { width: 100cqi; } .tools > :deep(.selects) { padding-top: var(--space-12); } }
 </style>

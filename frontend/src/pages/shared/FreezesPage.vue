@@ -91,7 +91,7 @@ const note = computed(() => {
 .left :deep(.status) { font-size: var(--size-reading); font-weight: 600; }
 .amount strong { font-size: var(--size-reading); }
 .on-phone { display: none; }
-@media (max-width: 719px) {
+@container page (max-width: 899px) {
   tr { grid-template: 'left amount' auto 'account status' auto 'needs needs' auto 'rule case' auto / 1fr auto; }
   .left { grid-area: left; } .amount { grid-area: amount; } .account { grid-area: account; }
   .status { grid-area: status; text-align: right; } .needs { grid-area: needs; } .rule { grid-area: rule; } .case { grid-area: case; align-self: end; text-align: right; }

@@ -31,6 +31,6 @@ main :deep(form > button) { margin-top: var(--space-8); }
   /* A short, wide band shows the sun and its reflection, without the empty sky above and water below. */
   .scene > :deep(svg) { height: 150%; translate: 0 -11%; }
   main { align-content: start; padding-top: var(--space-32); }
-  main :deep(h1) { font-size: 2.25rem; }
+  main :deep(h1) { font-size: 2.5rem; }
 }
 </style>

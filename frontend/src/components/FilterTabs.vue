@@ -21,5 +21,5 @@ button { flex: none; min-height: 2.75rem; padding: 0; background: none !importan
 button:hover { color: var(--text); }
 button[aria-pressed='true'] { border-bottom-color: var(--primary); color: var(--text); font-weight: 600; }
 button:focus-visible { outline-offset: -2px; }
-@media (max-width: 719px) { .tabs { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); } }
+@container page (max-width: 719px) { .tabs { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); } }
 </style>

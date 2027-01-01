@@ -86,10 +86,10 @@ const inForceOptions: Record<string, Label> = {
 .title { width: 42%; }
 .number-of { white-space: nowrap; }
 .on-phone { display: none; }
-@media (max-width: 719px) {
+@container page (max-width: 899px) {
   tr { grid-template: 'title title' auto 'number status' auto 'issuer from' auto / 1fr auto; }
   .title { grid-area: title; width: auto; font-size: var(--size-reading); } .number-of { grid-area: number; } .status { grid-area: status; } .issuer { grid-area: issuer; color: var(--muted); } .from { grid-area: from; }
   .on-phone { display: inline; }
-  .search, .search > input { width: 100%; }
 }
+@container page (max-width: 719px) { .search, .search > input { width: 100%; } }
 </style>

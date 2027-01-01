@@ -90,7 +90,7 @@ article { display: grid; grid-template-columns: 11rem 1fr auto; align-items: sta
 .text { display: grid; gap: var(--space-8); overflow-wrap: anywhere; }
 h2 { font-size: var(--size-title); }
 .buttons { display: flex; gap: var(--space-8); }
-@media (max-width: 899px) {
+@container page (max-width: 899px) {
   article { grid-template-columns: 1fr; }
   .days { display: flex; gap: var(--space-8); order: 1; }
   .buttons { order: 2; }

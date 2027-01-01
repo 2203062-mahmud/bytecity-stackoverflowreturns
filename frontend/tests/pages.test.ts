@@ -184,6 +184,41 @@ describe('a case', () => {
   })
 })
 
+describe('the overview', () => {
+  it('shows what needs the admin, the urgent cases, and where each leads', async () => {
+    await open('/admin', 'admin@example.com')
+    const linkTo = (text: string) => app.findAll('.card a').find((one) => one.text().includes(text))?.attributes('href')
+    expect(linkTo('Unsure case')).toBe('/admin/cases?attention=UNSURE')
+    expect(linkTo('Officer waiting')).toBe('/admin/banks')
+    expect(linkTo('A temporary freeze ends soon')).toBe('/admin/cases/case-1')
+    expect(linkTo('Neon Bank')).toBe('/admin/cases?bank=NEON')
+    expect(app.get('.ring svg').attributes('aria-label')).toBe('2 open and 1 closed')
+  })
+})
+
+describe('the sidebar', () => {
+  it('marks only the current page', async () => {
+    await open('/admin/cases/case-1', 'admin@example.com')
+    expect(app.findAll('nav [aria-current=page]').map((one) => one.get('.name').text())).toEqual(['Cases'])
+    await router.push('/admin')
+    await arrive()
+    expect(app.findAll('nav [aria-current=page]').map((one) => one.get('.name').text())).toEqual(['Overview'])
+  })
+
+  it('folds to icons, keeps the names for screen readers, and remembers it', async () => {
+    await open('/admin', 'admin@example.com')
+    expect(app.get('.side').text()).toContain('15 min left in run R-1')
+    await app.get('button[aria-label="Show only icons"]').trigger('click')
+    expect(app.get('.side').classes()).toContain('small')
+    expect(app.get('nav').text()).toContain('Freezes')
+    await app.get('.clock button').trigger('click')
+    expect(app.find('.clock select').exists()).toBe(true)
+    app.unmount()
+    await open('/admin')
+    expect(app.get('.side').classes()).toContain('small')
+  })
+})
+
 describe('menus', () => {
   it('opens the account menu, and Escape closes it and gives the focus back', async () => {
     await open('/bank/cases', 'neon@example.com')

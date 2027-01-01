@@ -73,7 +73,7 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--spa
 h3 { font-size: var(--size-reading); }
 .verdict { font-weight: 600; }
 dl { display: grid; gap: var(--space-8); }
-dl > div { display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-16); }
+dl > div { display: grid; grid-template-columns: 11rem 1fr; gap: var(--space-16); }
 dt { color: var(--muted); }
 dd ul { display: grid; gap: var(--space-4); }
 dd { overflow-wrap: anywhere; }

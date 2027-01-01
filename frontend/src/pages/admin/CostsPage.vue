@@ -97,11 +97,11 @@ h2 { margin-bottom: var(--space-8); }
 li { display: grid; gap: var(--space-4); padding: var(--space-16) var(--gutter); border-bottom: 1px solid var(--border); }
 .model { display: flex; justify-content: space-between; gap: var(--space-16); overflow-wrap: anywhere; }
 .on-phone { display: none; }
-@media (max-width: 899px) {
+@container page (max-width: 899px) {
   .panes { grid-template-columns: 1fr; }
   section + section { border-left: 0; }
 }
-@media (max-width: 719px) {
+@container page (max-width: 899px) {
   .panes tr { grid-template-columns: 1fr auto; }
   .sheet .cost { grid-column: 1 / -1; width: auto; }
   .on-phone { display: inline; }
