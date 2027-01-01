@@ -2,11 +2,15 @@
 
 from datetime import datetime
 
+import pytest
 from sqlalchemy import select
 
 from app.db.models import Freeze, RulePolicyRow
 from app.engine.clock import city_clock
+from app.llm.contract import CompiledDocument, LLMCall, LLMResult, RulePolicy
+from app.llm.fallback import FallbackLLMService
 from app.rules.gate import _channel
+from app.rules.load import load_run_documents, policies_for
 from tests.city import NOW, World, rule
 
 OLD = "1. Freezing\nOne request may freeze up to 50,000 Tk. Send separate requests. Needs a trace."
@@ -101,3 +105,37 @@ async def test_rules_follow_the_citys_clock_and_not_utc(database):
     )
     city_now = city_clock(run).now(run.clock_real)
     assert _channel([night], city_now.timetz().replace(tzinfo=None)) == "NIGHT"
+
+
+class Replacer(FallbackLLMService):
+    """DW-C20 says that it replaces a section of DW-C11."""
+
+    async def compile_document(self, document):
+        freeze = RulePolicy(
+            action="FREEZE", section="1", basis=document.id, required_evidence=["TRACE"]
+        )
+        replaces = ["DW-C11 section 1"] if document.id == "DW-C20" else []
+        compiled = CompiledDocument(
+            document_id=document.id, policies=[freeze], replaces_sections=replaces
+        )
+        return LLMResult(output=compiled, calls=[LLMCall.model_construct()])
+
+
+@pytest.mark.parametrize(
+    "effective, in_force",
+    [("2027-03-01", {"DW-C1", "DW-C11"}), ("2026-12-01", {"DW-C1", "DW-C20"})],
+)
+async def test_a_circular_replaces_nothing_before_it_is_in_force(database, effective, in_force):
+    world = World(database, Replacer())
+    await world.start()
+    dates = {"DW-C1": "2026-01-01", "DW-C11": "2026-01-01", "DW-C20": effective}
+    world.city.documents = [
+        {
+            "id": id, "issuer": "DOEL", "title": "Fraud freezes", "body": f"Freeze rules of {id}",
+            "issued": "2026-01-01", "effective": date, "replaces": None,
+        }
+        for id, date in dates.items()
+    ]  # fmt: skip
+    await load_run_documents(world.services, world.run_id, "R-1")
+    rules = await policies_for(world.services, world.run_id, "DOEL")
+    assert {rule.basis for rule in rules} == in_force

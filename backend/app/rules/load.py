@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.db.models import ChannelRuleRow, Document, RulePolicyRow, Run
 from app.engine.clock import city_clock
 from app.engine.handlers import Services
+from app.llm.checks import mentions
 from app.llm.contract import CompiledDocument, DocumentInput, LLMService, LLMUnavailableError
 from app.rules.extract import extract_rules
 from app.rules.force import BANKS, LibraryDocument, in_force
@@ -77,6 +78,8 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
                 replaced[document_id] = set(compiled.replaces_sections)
 
         active = {d.id for d in in_force(library, today, replaced)}
+        # A document that is fake, withdrawn or not yet in force replaces nothing.
+        replaced_now = {item for id, items in replaced.items() if id in active for item in items}
         for document_id, compiled in compiled_by_id.items():
             if document_id not in active:
                 continue
@@ -84,9 +87,9 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
             issuer = source.issuer
             if not _may_hold_rules(source):
                 continue
-            skip_freeze = any(
-                item.startswith(document_id) for item in replaced_sections_of(compiled_by_id)
-            ) or bool(compiled.channel_rules)
+            skip_freeze = any(mentions(item, document_id) for item in replaced_now) or bool(
+                compiled.channel_rules
+            )
             for policy in compiled.policies:
                 if skip_freeze and policy.action == "FREEZE":
                     continue
@@ -137,13 +140,6 @@ def _may_hold_rules(document: LibraryDocument) -> bool:
 def _about_fraud(title: str, text: str) -> bool:
     blob = f"{title}\n{text[:400]}".lower()
     return any(word in blob for word in ("fraud", "freeze", "ফ্রিজ", "জালিয়াতি", "ফ্রড", "protection"))
-
-
-def replaced_sections_of(compiled_by_id: dict) -> set[str]:
-    found: set[str] = set()
-    for compiled in compiled_by_id.values():
-        found.update(compiled.replaces_sections)
-    return found
 
 
 async def _compile_all(
