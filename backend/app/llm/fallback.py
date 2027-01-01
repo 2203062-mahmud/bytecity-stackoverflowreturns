@@ -97,6 +97,4 @@ class FallbackLLMService:
         return LLMResult(output=Answer(found=False, message=NO_ANSWER_MESSAGE[question.language]))
 
     async def compile_document(self, document: DocumentInput) -> LLMResult[CompiledDocument]:
-        return LLMResult(
-            output=CompiledDocument(document_id=document.id, unsure_about=[NO_MODEL])
-        )
+        return LLMResult(output=CompiledDocument(document_id=document.id, unsure_about=[NO_MODEL]))

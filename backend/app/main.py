@@ -1,0 +1,46 @@
+"""Builds the application."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.api import events, health
+from app.api.errors import add_error_handlers
+from app.city.client import CityClient
+from app.config import Settings, get_settings
+from app.db.session import Database
+from app.engine.dispatcher import Dispatcher
+from app.engine.handlers import Services
+
+
+def create_app(settings: Settings | None = None, city: CityClient | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        database = Database(settings.async_database_url)
+        client = city or CityClient(
+            settings.city_url,
+            settings.city_key.get_secret_value(),
+            requests_per_second=settings.city_requests_per_second,
+            timeout=settings.city_timeout_seconds,
+        )
+        dispatcher = Dispatcher(Services(database.sessions, client))
+        app.state.settings = settings
+        app.state.database = database
+        app.state.dispatcher = dispatcher
+        await dispatcher.start()
+        yield
+        await dispatcher.stop()
+        await client.close()
+        await database.close()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    app = FastAPI(title="Golden Hour", lifespan=lifespan)
+    add_error_handlers(app)
+    app.include_router(events.router)
+    app.include_router(health.router)
+    return app
