@@ -311,6 +311,54 @@ class CompiledDocument(Contract):
     unsure_about: list[str] = Field(default_factory=list)
 
 
+# 7. Compare a caller's later answer with the bank's records
+
+
+class TransferDirection(StrEnum):
+    IN = "IN"
+    OUT = "OUT"
+
+
+class BankRecord(Contract):
+    """One transfer on the account that the caller was asked about."""
+
+    id: str
+    at: datetime
+    direction: TransferDirection
+    amount: int = Field(description="Whole Taka")
+    other: str = Field(description="The other account or its owner, or CASH")
+    memo: str = ""
+
+
+class CallerAnswerInput(Contract):
+    """For answers about an account, such as RECENT_ACTIVITY and SOURCE_OF_MONEY."""
+
+    info: str = Field(description="What the caller was asked for")
+    text: str
+    asked_at: datetime
+    records: list[BankRecord]
+
+
+class ClaimStatus(StrEnum):
+    SUPPORTED = "SUPPORTED"
+    CONTRADICTED = "CONTRADICTED"
+    NOT_FOUND = "NOT_FOUND"
+
+
+class CheckedClaim(Contract):
+    claim: str = Field(description="One claim from the answer, in English")
+    status: ClaimStatus
+    record_ids: list[str] = Field(default_factory=list, description="Only ids from the input")
+
+
+class CallerAnswerReading(Contract):
+    """How well the answer fits the records. The backend decides whether that is enough."""
+
+    summary: str = Field(description="One or two English sentences for a bank officer")
+    claims: list[CheckedClaim] = Field(default_factory=list)
+    unsure_about: list[str] = Field(default_factory=list)
+
+
 class LLMService(Protocol):
     """Every method raises `LLMUnavailableError` when it has no usable answer."""
 
@@ -327,3 +375,11 @@ class LLMService(Protocol):
     async def answer_question(self, question: QuestionInput) -> LLMResult[Answer]: ...
 
     async def compile_document(self, document: DocumentInput) -> LLMResult[CompiledDocument]: ...
+
+    async def read_caller_answer(
+        self, answer: CallerAnswerInput
+    ) -> LLMResult[CallerAnswerReading]: ...
+
+    async def close(self) -> None:
+        """Release the connections. Called once, when the backend stops."""
+        ...

@@ -1,0 +1,66 @@
+{
+  "_notice": "FICTIONAL EXAMPLE DATA ONLY — run_id isolation, R-1 reuse, and clean RUN_ENDED handling.",
+  "id": "S06",
+  "title": "Run Isolation, Reused R-1 & Clean RUN_ENDED With Open Activity",
+  "run_id": "R-1",
+  "connected_banks": [
+    {
+      "bank": "BCB",
+      "name": "Byte City Bank",
+      "token": "tok-bcb-r1-fresh"
+    }
+  ],
+  "documents": [
+    {
+      "id": "DOC-BCB-FRZ",
+      "issuer": "BCB",
+      "title": "BCB Freeze Policy",
+      "issued": "2026-01-01",
+      "effective": "2026-01-01",
+      "replaces": null,
+      "body": "Freeze verified theft.",
+      "attachment": null
+    }
+  ],
+  "accounts": [
+    {
+      "account_id": "BC-6001",
+      "bank": "BCB",
+      "type": "SAVINGS",
+      "opened": "2023-01-01",
+      "customer_id": "C-601",
+      "owner": "Fictional Caller S06",
+      "phone": "01700006001",
+      "sim_changed": null,
+      "balance": 20000,
+      "monthly": []
+    }
+  ],
+  "transfers": [],
+  "timeline": [
+    {
+      "delay_s": 0.2,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S06-1",
+        "bank": "BCB",
+        "customer": {
+          "id": "C-601",
+          "name": "Fictional Caller S06",
+          "accounts": [
+            "BC-6001"
+          ]
+        },
+        "text": "Hello, what are Byte City Bank customer care hours?",
+        "transfer_ref": null,
+        "attachments": []
+      }
+    }
+  ],
+  "settle_s": 1.5,
+  "expectations": {
+    "must_reply_without_case": [
+      "MSG-S06-1"
+    ]
+  }
+}

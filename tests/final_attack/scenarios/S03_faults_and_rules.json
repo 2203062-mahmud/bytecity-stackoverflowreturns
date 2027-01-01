@@ -1,0 +1,141 @@
+{
+  "_notice": "FICTIONAL EXAMPLE DATA ONLY — fault injection (503, 504 + LIST_REQUESTS), RULE_CHANGE + UNDER_REVIEW, duplicate events.",
+  "id": "S03",
+  "title": "Fault Tolerance: 503 Unavailable, 504 Timeout, RULE_CHANGE & Duplicate Webhooks",
+  "run_id": "R-MOCK-3",
+  "connected_banks": [
+    {
+      "bank": "BCB",
+      "name": "Byte City Bank",
+      "token": "tok-bcb-s03"
+    },
+    {
+      "bank": "NEON",
+      "name": "Neon Bank",
+      "token": "tok-neon-s03"
+    }
+  ],
+  "documents": [
+    {
+      "id": "DOC-NEON-V1",
+      "issuer": "NEON",
+      "title": "Neon Freeze Rule v1",
+      "issued": "2026-01-01",
+      "effective": "2026-01-01",
+      "replaces": null,
+      "body": "Standard freeze policy v1.",
+      "attachment": null
+    }
+  ],
+  "bank_rules": {
+    "NEON": {
+      "initial_freeze_kind": "PERMANENT"
+    }
+  },
+  "faults": [
+    {
+      "action_type": "REQUEST_FREEZE",
+      "account_id": "ND-3002",
+      "http_status": 503,
+      "error": "BANK_UNAVAILABLE",
+      "message": "Neon Bank temporarily down",
+      "times": 1
+    },
+    {
+      "action_type": "REQUEST_FREEZE",
+      "account_id": "ND-3002",
+      "http_status": 504,
+      "error": "BANK_TIMEOUT",
+      "message": "Neon Bank timed out; may or may not have worked",
+      "times": 1,
+      "actually_succeeded": true
+    }
+  ],
+  "accounts": [
+    {
+      "account_id": "BC-3001",
+      "bank": "BCB",
+      "type": "SAVINGS",
+      "opened": "2022-01-01",
+      "customer_id": "C-301",
+      "owner": "Fictional Victim S03",
+      "phone": "01700003001",
+      "sim_changed": null,
+      "balance": 5000,
+      "monthly": []
+    },
+    {
+      "account_id": "ND-3002",
+      "bank": "NEON",
+      "type": "SAVINGS",
+      "opened": "2026-12-27",
+      "customer_id": "C-302",
+      "owner": "Fictional Mule S03",
+      "phone": "01700003002",
+      "sim_changed": null,
+      "balance": 45000,
+      "monthly": []
+    }
+  ],
+  "transfers": [
+    {
+      "ref": "TX-3001",
+      "at": "2027-01-01T22:51:00+06:00",
+      "amount": 45000,
+      "memo": "",
+      "from_account": "BC-3001",
+      "from_bank": "BCB",
+      "to_account": "ND-3002",
+      "to_bank": "NEON"
+    }
+  ],
+  "timeline": [
+    {
+      "delay_s": 0.2,
+      "send_duplicate": true,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S03-1",
+        "bank": "BCB",
+        "customer": {
+          "id": "C-301",
+          "name": "Fictional Victim S03",
+          "accounts": [
+            "BC-3001"
+          ]
+        },
+        "text": "45000 taka stolen from my BC-3001 account via TX-3001!",
+        "transfer_ref": "TX-3001",
+        "attachments": []
+      }
+    },
+    {
+      "delay_s": 3,
+      "event": {
+        "kind": "RULE_CHANGE",
+        "bank": "NEON",
+        "withdrawn": "DOC-NEON-V1",
+        "document": {
+          "id": "DOC-NEON-V2",
+          "issuer": "NEON",
+          "title": "Neon Emergency Rule v2 (Mid-Run)",
+          "issued": "2027-01-01",
+          "effective": "2027-01-01",
+          "replaces": "DOC-NEON-V1",
+          "body": "All active freezes under DOC-NEON-V1 must be re-confirmed under DOC-NEON-V2.",
+          "attachment": null
+        },
+        "freezes_under_review": []
+      }
+    }
+  ],
+  "settle_s": 4,
+  "expectations": {
+    "min_cases_opened": 1,
+    "max_cases_opened": 1,
+    "must_freeze_accounts": [
+      "ND-3002"
+    ],
+    "require_permanent_freezes": true
+  }
+}

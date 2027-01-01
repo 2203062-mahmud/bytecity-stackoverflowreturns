@@ -1,20 +1,26 @@
 from datetime import date, datetime
 
+import pytest
+
+from app.config import Settings
 from app.llm import create_llm_service
 from app.llm.contract import (
     AccountReviewInput,
+    BankRecord,
+    CallerAnswerInput,
     ClosingInput,
     DocumentInput,
     FileInput,
     FileKind,
     Intent,
     Language,
-    LLMService,
     MessageInput,
     QuestionInput,
+    TransferDirection,
     Verdict,
 )
 from app.llm.fallback import FallbackLLMService
+from app.llm.service import OpenRouterLLMService
 
 NOW = datetime.fromisoformat("2027-01-01T23:10:00+06:00")
 
@@ -23,9 +29,25 @@ def message(text: str) -> MessageInput:
     return MessageInput(text=text, bank="BCB", customer_accounts=[], sent_at=NOW)
 
 
-def test_a_service_is_always_available():
-    service: LLMService = create_llm_service()
-    assert service is not None
+@pytest.mark.parametrize(
+    ("key", "judge", "service"),
+    [
+        ("key", "judge", OpenRouterLLMService),
+        ("", "judge", FallbackLLMService),
+        ("key", "", FallbackLLMService),
+    ],
+)
+def test_the_real_service_needs_a_key_and_every_model(key, judge, service):
+    settings = Settings(
+        city_url="http://city",
+        city_key="city-key",
+        database_url="postgresql://localhost/none",
+        llm_api_key=key,
+        llm_model_fast="fast",
+        llm_model_strong="strong",
+        llm_model_judge=judge,
+    )
+    assert isinstance(create_llm_service(settings), service)
 
 
 async def test_message_is_left_unclear_but_ids_are_found():
@@ -84,3 +106,17 @@ async def test_document_without_a_model_gives_no_rules():
     compiled = (await FallbackLLMService().compile_document(document)).output
     assert compiled.policies == []
     assert compiled.unsure_about
+
+
+async def test_no_claim_is_supported_without_a_model():
+    answer = CallerAnswerInput(
+        info="RECENT_ACTIVITY",
+        text="I paid 500 for lunch",
+        asked_at=NOW,
+        records=[
+            BankRecord(id="TX-1", at=NOW, direction=TransferDirection.OUT, amount=500, other="DW-1")
+        ],
+    )
+    reading = (await FallbackLLMService().read_caller_answer(answer)).output
+    assert reading.claims == []
+    assert reading.unsure_about

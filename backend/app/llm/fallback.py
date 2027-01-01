@@ -11,6 +11,8 @@ from app.llm.contract import (
     AccountReview,
     AccountReviewInput,
     Answer,
+    CallerAnswerInput,
+    CallerAnswerReading,
     ClosingInput,
     ClosingTexts,
     CompiledDocument,
@@ -29,7 +31,7 @@ from app.llm.contract import (
     Verdict,
 )
 
-BANGLA_LETTER = re.compile(r"[\u0980-\u09ff]")
+BANGLA_LETTER = re.compile(r"[\u0985-\u09b9]")  # Not the digits: Banglish uses them too
 TRANSFER_ID = re.compile(r"\bTX-\d+\b")
 NO_MODEL = "No language model was available"
 
@@ -97,6 +99,15 @@ class FallbackLLMService:
         return LLMResult(output=Answer(found=False, message=NO_ANSWER_MESSAGE[question.language]))
 
     async def compile_document(self, document: DocumentInput) -> LLMResult[CompiledDocument]:
+        return LLMResult(output=CompiledDocument(document_id=document.id, unsure_about=[NO_MODEL]))
+
+    async def read_caller_answer(self, answer: CallerAnswerInput) -> LLMResult[CallerAnswerReading]:
         return LLMResult(
-            output=CompiledDocument(document_id=document.id, unsure_about=[NO_MODEL])
+            output=CallerAnswerReading(
+                summary=f"{NO_MODEL}, so this answer was not compared with the records.",
+                unsure_about=[NO_MODEL],
+            )
         )
+
+    async def close(self) -> None:
+        """Nothing to release."""

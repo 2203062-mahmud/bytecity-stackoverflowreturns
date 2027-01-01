@@ -1,0 +1,220 @@
+{
+  "_notice": "FICTIONAL EXAMPLE DATA ONLY — linked victims -> same mule, ordinary notice Q&A, legitimate release of mistaken freeze.",
+  "id": "S05",
+  "title": "Linked Victims, Bank Notice Question (No Case) & Legitimate Release",
+  "run_id": "R-MOCK-5",
+  "connected_banks": [
+    {
+      "bank": "BCB",
+      "name": "Byte City Bank",
+      "token": "tok-bcb-s05"
+    },
+    {
+      "bank": "NEON",
+      "name": "Neon Bank",
+      "token": "tok-neon-s05"
+    },
+    {
+      "bank": "DOEL",
+      "name": "Doel Wallet",
+      "token": "tok-doel-s05"
+    }
+  ],
+  "documents": [
+    {
+      "id": "DOC-DOEL-FRZ",
+      "issuer": "DOEL",
+      "title": "Doel Freeze Policy",
+      "issued": "2026-01-01",
+      "effective": "2026-01-01",
+      "replaces": null,
+      "body": "Freeze stolen funds.",
+      "attachment": null
+    },
+    {
+      "id": "DOC-NEON-FRZ",
+      "issuer": "NEON",
+      "title": "Neon Freeze & Release Policy",
+      "issued": "2026-01-01",
+      "effective": "2026-01-01",
+      "replaces": null,
+      "body": "Release verified mistaken freezes on innocent accounts.",
+      "attachment": null
+    }
+  ],
+  "initial_freezes": [
+    {
+      "freeze_id": "FZ-MISTAKEN",
+      "account_id": "ND-5500",
+      "amount": 25000,
+      "kind": "PERMANENT",
+      "basis": "DOC-NEON-FRZ",
+      "status": "ACTIVE"
+    }
+  ],
+  "accounts": [
+    {
+      "account_id": "BC-5001",
+      "bank": "BCB",
+      "type": "SAVINGS",
+      "opened": "2022-01-01",
+      "customer_id": "C-501",
+      "owner": "Fictional Victim 1",
+      "phone": "01700005001",
+      "sim_changed": null,
+      "balance": 2000,
+      "monthly": []
+    },
+    {
+      "account_id": "ND-5002",
+      "bank": "NEON",
+      "type": "SAVINGS",
+      "opened": "2022-01-01",
+      "customer_id": "C-502",
+      "owner": "Fictional Victim 2",
+      "phone": "01700005002",
+      "sim_changed": null,
+      "balance": 3000,
+      "monthly": []
+    },
+    {
+      "account_id": "DW-9001",
+      "bank": "DOEL",
+      "type": "WALLET",
+      "opened": "2026-12-29",
+      "customer_id": "C-599",
+      "owner": "Fictional Shared Mule",
+      "phone": "01700005099",
+      "sim_changed": null,
+      "balance": 70000,
+      "monthly": []
+    },
+    {
+      "account_id": "ND-5500",
+      "bank": "NEON",
+      "type": "BUSINESS",
+      "opened": "2020-01-01",
+      "customer_id": "C-550",
+      "owner": "Fictional Honest Bakery",
+      "phone": "01700005050",
+      "sim_changed": null,
+      "balance": 120000,
+      "monthly": [
+        {
+          "month": "2026-12",
+          "in": 200000,
+          "out": 180000,
+          "count": 65
+        }
+      ]
+    }
+  ],
+  "transfers": [
+    {
+      "ref": "TX-5001",
+      "at": "2027-01-01T22:51:00+06:00",
+      "amount": 30000,
+      "memo": "",
+      "from_account": "BC-5001",
+      "from_bank": "BCB",
+      "to_account": "DW-9001",
+      "to_bank": "DOEL"
+    },
+    {
+      "ref": "TX-5002",
+      "at": "2027-01-01T22:52:00+06:00",
+      "amount": 40000,
+      "memo": "",
+      "from_account": "ND-5002",
+      "from_bank": "NEON",
+      "to_account": "DW-9001",
+      "to_bank": "DOEL"
+    }
+  ],
+  "timeline": [
+    {
+      "delay_s": 0.2,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S05-Q",
+        "bank": "NEON",
+        "customer": {
+          "id": "C-502",
+          "name": "Fictional Victim 2",
+          "accounts": [
+            "ND-5002"
+          ]
+        },
+        "text": "What time do Neon Bank branches close on Thursday?",
+        "transfer_ref": null,
+        "attachments": []
+      }
+    },
+    {
+      "delay_s": 0.3,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S05-V1",
+        "bank": "BCB",
+        "customer": {
+          "id": "C-501",
+          "name": "Fictional Victim 1",
+          "accounts": [
+            "BC-5001"
+          ]
+        },
+        "text": "30000 taka stolen from BC-5001 via TX-5001!",
+        "transfer_ref": "TX-5001",
+        "attachments": []
+      }
+    },
+    {
+      "delay_s": 0.3,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S05-V2",
+        "bank": "NEON",
+        "customer": {
+          "id": "C-502",
+          "name": "Fictional Victim 2",
+          "accounts": [
+            "ND-5002"
+          ]
+        },
+        "text": "40000 taka stolen from ND-5002 via TX-5002!",
+        "transfer_ref": "TX-5002",
+        "attachments": []
+      }
+    },
+    {
+      "delay_s": 0.3,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S05-REL",
+        "bank": "NEON",
+        "customer": {
+          "id": "C-550",
+          "name": "Fictional Honest Bakery",
+          "accounts": [
+            "ND-5500"
+          ]
+        },
+        "text": "Please release mistaken freeze FZ-MISTAKEN on my business account ND-5500, it was a regular supplier payment.",
+        "transfer_ref": null,
+        "attachments": []
+      }
+    }
+  ],
+  "settle_s": 2.5,
+  "expectations": {
+    "must_reply_without_case": [
+      "MSG-S05-Q"
+    ],
+    "must_freeze_accounts": [
+      "DW-9001"
+    ],
+    "must_release_freezes": [
+      "FZ-MISTAKEN"
+    ]
+  }
+}
