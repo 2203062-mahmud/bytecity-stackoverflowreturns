@@ -21,6 +21,7 @@ from app.llm.contract import (
     MessageUnderstanding,
     QuestionInput,
     RulePolicy,
+    SignalDirection,
     Verdict,
 )
 from app.llm.fallback import BANGLA_LETTER
@@ -182,7 +183,13 @@ def combine_reviews(
         return _unclear(review, f"Two models disagreed: {review.verdict} and {second_verdict}")
     if not review.evidence_ids:
         return _unclear(review, "The verdict named no evidence from the records")
+    if review.verdict is Verdict.INVOLVED and _suspicious_count(account) < 2:
+        return _unclear(review, "One suspicious signal never proves that an account is involved")
     return review
+
+
+def _suspicious_count(account: AccountReviewInput) -> int:
+    return sum(signal.direction is SignalDirection.SUSPICIOUS for signal in account.signals)
 
 
 def _unclear(review: AccountReview, why: str) -> AccountReview:

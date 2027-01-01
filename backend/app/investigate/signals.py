@@ -17,6 +17,7 @@ class AccountFacts:
     arrived_at: datetime
     phone: str | None = None
     sim_changed: str | None = None
+    opened: str | None = None
     other_phones: frozenset[str] = frozenset()
     victim_accounts: frozenset[str] = frozenset()
 
@@ -70,14 +71,20 @@ def signals_for(facts: AccountFacts) -> list[Signal]:
             )
         )
 
-    incoming = [
-        t
+    tonight = facts.arrived_at - timedelta(hours=12)
+    earlier_contacts = {
+        t.get("other") for t in facts.transfers if datetime.fromisoformat(t["at"]) < tonight
+    }
+    newcomers = {
+        t.get("other") or t["ref"]
         for t in facts.transfers
         if t["dir"] == "IN"
-        and datetime.fromisoformat(t["at"]) >= facts.arrived_at - timedelta(hours=12)
-    ]
-    newcomers = [t for t in incoming if t.get("dealt_before") is False or t.get("other")]
-    if len({t.get("other") or t["ref"] for t in newcomers}) >= 3:
+        and datetime.fromisoformat(t["at"]) >= tonight
+        and t.get("other") != "CASH"
+        and not t.get("dealt_before")
+        and (t.get("other") is None or t["other"] not in earlier_contacts)
+    }
+    if len(newcomers) >= 3:
         found.append(
             Signal(
                 name="SEVERAL_NEW_SENDERS",

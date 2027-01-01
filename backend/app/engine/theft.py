@@ -1,5 +1,6 @@
 """Handles a theft report: open a case, trace the money, freeze what the rules allow."""
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -23,16 +24,12 @@ from app.db.models import (
 from app.engine.clock import city_clock
 from app.engine.files import read_attachments
 from app.engine.handlers import Services
+from app.engine.judgement import Judgement, judge_account
 from app.engine.privacy import safe_reply
 from app.engine.questions import answer_from_documents
 from app.engine.triage import looks_like_question, looks_like_release, reply_language
 from app.investigate.ledger import trace
-from app.investigate.signals import (
-    AccountFacts,
-    innocent_explanation,
-    signals_for,
-    suspicious_count,
-)
+from app.investigate.signals import AccountFacts
 from app.llm.contract import (
     ClosingInput,
     Intent,
@@ -40,6 +37,7 @@ from app.llm.contract import (
     LLMUnavailableError,
     MessageInput,
     StoryType,
+    Verdict,
 )
 from app.llm.fallback import FallbackLLMService
 from app.rules.gate import GateRefusal, plan_freeze, split_amounts
@@ -342,10 +340,17 @@ async def _continue(
         case = await session.get_one(Case, case_id)
         flows = list(await session.scalars(select(MoneyFlow).where(MoneyFlow.case_id == case_id)))
 
-    for flow in flows:
-        if flow.left <= 0:
-            continue
-        await _consider_freeze(services, case, flow, city_now)
+    # Judge only accounts with money that is not frozen yet, or the record could contradict a
+    # freeze. They are judged at the same time, so a clear one never waits for the models.
+    at_risk = [
+        flow
+        for flow in flows
+        if flow.left > await _covered_amount(services, case.id, flow.account_id)
+    ]
+    for judging in asyncio.as_completed([_judge(services, case, flow) for flow in at_risk]):
+        flow, judgement = await judging
+        city_now = clock.now(datetime.now(UTC)) if clock else at
+        await _act_on(services, case, flow, judgement, city_now)
 
     async with services.sessions() as session:
         case = await session.get_one(Case, case_id)
@@ -375,9 +380,7 @@ async def _continue(
     await _close(services, case, freezes, flows, at)
 
 
-async def _consider_freeze(
-    services: Services, case: Case, flow: MoneyFlow, city_now: datetime
-) -> None:
+async def _judge(services: Services, case: Case, flow: MoneyFlow) -> tuple[MoneyFlow, Judgement]:
     account = await _account(
         services, case.run_id, await _city_run(services, case.run_id), flow.account_id
     )
@@ -395,33 +398,19 @@ async def _consider_freeze(
         phone=account.get("phone"),
         sim_changed=account.get("sim_changed"),
         victim_accounts=frozenset(case.customer_accounts or []),
+        opened=account.get("opened"),
     )
-    found = signals_for(facts)
-    innocent = innocent_explanation(found, facts.account_type)
-    suspicious = suspicious_count(found)
-    moved_on = any(
-        t["dir"] == "OUT" and datetime.fromisoformat(t["at"]) >= flow.arrived_at for t in transfers
-    )
+    return flow, await judge_account(services, case, flow, facts)
 
-    if innocent and suspicious < 2:
-        await _decide(
-            services, case, flow, "INNOCENT", f"Not frozen: {innocent}", found, unsure=False
-        )
-        return
 
-    clear = suspicious >= 2 and innocent is None
-    unsure_ok = suspicious >= 1 and moved_on and innocent is None
-    if not clear and not unsure_ok:
-        await _watch(services, case, flow.account_id)
-        await _decide(
-            services,
-            case,
-            flow,
-            "UNCLEAR",
-            "Watching: the signals are not enough to freeze",
-            found,
-            unsure=True,
-        )
+async def _act_on(
+    services: Services, case: Case, flow: MoneyFlow, judgement: Judgement, city_now: datetime
+) -> None:
+    """Freeze the traced money if the judgement and the bank's rules allow it."""
+    if not judgement.freeze:
+        if judgement.verdict is Verdict.UNCLEAR:
+            await _watch(services, case, flow.account_id)
+        await _decide(services, case, flow, judgement)
         return
 
     policies = await policies_for(services, case.run_id, flow.bank)
@@ -454,7 +443,7 @@ async def _consider_freeze(
                 await _ask(services, case, "POLICE_REPORT")
             if "APPROVAL" in plan.reason:
                 await _escalate(services, case, flow, part)
-            await _decide(services, case, flow, "UNCLEAR", plan.reason, found, unsure=True)
+            await _decide(services, case, flow, judgement, outcome=f"Not frozen: {plan.reason}")
             continue
         evidence = list(plan.evidence)
         if any("ACCOUNT_CHECK" in p.required_evidence for p in policies):
@@ -473,10 +462,8 @@ async def _consider_freeze(
             services,
             case,
             flow,
-            "INVOLVED" if clear else "UNCLEAR",
-            plan.reason,
-            found,
-            unsure=not clear,
+            judgement,
+            outcome=plan.reason,
             basis=plan.basis,
             amount=plan.amount,
         )
@@ -814,24 +801,45 @@ async def _close(
 
 
 async def _decide(
-    services, case, flow, verdict, reason, signals, *, unsure, basis=None, amount=None
+    services: Services,
+    case: Case,
+    flow: MoneyFlow,
+    judgement: Judgement,
+    *,
+    outcome: str | None = None,
+    basis: str | None = None,
+    amount: int | None = None,
 ) -> None:
+    """Record the judgement and what we did about it, unless nothing changed since last time."""
+    reason = f"{outcome}. {judgement.reason}" if outcome else judgement.reason
     async with services.sessions.begin() as session:
+        latest = await session.scalar(
+            select(Decision)
+            .where(Decision.case_id == case.id, Decision.account_id == flow.account_id)
+            .order_by(Decision.at.desc())
+            .limit(1)
+        )
+        if latest and (latest.verdict, latest.reason, latest.amount) == (
+            judgement.verdict,
+            reason,
+            amount,
+        ):
+            return
         session.add(
             Decision(
                 run_id=case.run_id,
                 case_id=case.id,
                 at=datetime.now(UTC),
                 type="FREEZE",
-                verdict=verdict,
+                verdict=judgement.verdict,
                 reason=reason,
                 account_id=flow.account_id,
                 amount=amount,
                 basis=basis,
-                evidence=list(flow.traces),
-                signals=[s.model_dump(mode="json") for s in signals],
-                unsure=unsure,
-                decided_by="CODE",
+                evidence=list(dict.fromkeys([*flow.traces, *judgement.evidence_ids])),
+                signals=[s.model_dump(mode="json") for s in judgement.signals],
+                unsure=judgement.unsure,
+                decided_by=judgement.decided_by,
             )
         )
 

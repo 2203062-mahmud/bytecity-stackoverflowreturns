@@ -33,6 +33,8 @@ from app.llm.contract import (
     RequiredEvidence,
     RuleAction,
     RulePolicy,
+    Signal,
+    SignalDirection,
     Source,
     SourceKind,
     StoryType,
@@ -111,13 +113,17 @@ async def test_only_a_scan_is_sent_as_a_pdf(text, sends_pdf):
 
 # Weigh an account
 
+SUSPICIOUS = [
+    Signal(name=name, direction=SignalDirection.SUSPICIOUS, detail="…")
+    for name in ("FAST_PASS_THROUGH", "ABOVE_OWN_PAST")
+]
 ACCOUNT = AccountReviewInput(
     account_id="DW-1",
     account_type="PERSONAL",
     bank="DOEL",
     stolen_amount_received=1000,
     report_summary="Money left without permission.",
-    signals=[],
+    signals=SUSPICIOUS,
     evidence=[EvidenceItem(id="T-1", description="1000 Tk arrived")],
 )
 
@@ -165,6 +171,18 @@ async def test_an_account_is_not_called_involved_on_one_opinion(evidence_ids, ju
     assert output.verdict is Verdict.UNCLEAR
     assert output.confidence is Confidence.LOW
     assert output.missing
+
+
+async def test_one_signal_never_makes_an_account_involved():
+    router = FakeOpenRouter(
+        {
+            STRONG: [review(Verdict.INVOLVED, ["T-1"])],
+            JUDGE: [judge_answer({"verdict": "INVOLVED"})],
+        }
+    )
+    one_signal = ACCOUNT.model_copy(update={"signals": SUSPICIOUS[:1]})
+    output = (await router.service().review_account(one_signal)).output
+    assert output.verdict is Verdict.UNCLEAR
 
 
 # Compare a caller's answer with the records

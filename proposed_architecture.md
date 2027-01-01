@@ -328,11 +328,11 @@ Rules for using them:
 | Result | Action |
 |---|---|
 | **Clearly involved** | Freeze the traced amount |
-| **Unclear** | `STRONG` reviews the evidence, and we watch the account and ask one useful question |
+| **Unclear**, or a shop, an agent or a known sender | `STRONG` and `JUDGE` weigh the signals, the account's transfers and the caller's explanation. Freeze only if both say involved. Otherwise watch the account |
 | **Still unclear, money about to leave** | Freeze the traced amount **only if it meets the minimum below**, as a temporary freeze where the bank's rule allows one. Flag it as unsure. Otherwise keep watching, and record why we didn't freeze |
 | **Clearly innocent** | Don't freeze; record why |
 
-`STRONG` returns a verdict, confidence, evidence ids, the best innocent explanation and what is missing. Code rejects any verdict citing an id that isn't in the case.
+`STRONG` returns a verdict, confidence, evidence ids, the best innocent explanation and what is missing. Code drops ids that aren't in the case, and turns "involved" into "unclear" when the models disagree, no evidence is left, or there is only one suspicious signal. The models are asked again when the signals change or the caller explains what happened. The code is in `engine/judgement.py`.
 
 **Minimum for an unsure freeze.** All five must be true:
 

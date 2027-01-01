@@ -62,7 +62,8 @@ class ModelGateway:
             "messages": _messages(prompt),
             "max_tokens": MAX_OUTPUT_TOKENS,
             "reasoning": {"effort": "low"},
-            "provider": {"require_parameters": True},
+            # Without "sort", a slow provider can take longer than a live call may.
+            "provider": {"require_parameters": True, "sort": "latency"},
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {

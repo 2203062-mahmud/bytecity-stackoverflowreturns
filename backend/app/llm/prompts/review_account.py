@@ -8,6 +8,8 @@ INSTRUCTIONS = """
 You weigh whether a bank account took part in moving stolen money. Code has already calculated
 the signals.
 
+- The caller in report_summary lost the money. The account you weigh received it, and belongs to
+  someone else. Being deceived explains what the caller did, not what this account did.
 - One signal never proves anything. Look for the best innocent explanation first.
 - INVOLVED needs at least two independent suspicious signals and no good innocent explanation.
 - INNOCENT needs specific support for an ordinary, honest use that explains the suspicious signals.
