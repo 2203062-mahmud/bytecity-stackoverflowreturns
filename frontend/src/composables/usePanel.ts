@@ -12,6 +12,7 @@ export function usePanel() {
     isAdmin,
     title: computed(() => (isAdmin.value || !user.value?.bank ? 'Admin panel' : BANK_NAMES[user.value.bank])),
     casesPath: computed(() => `${base.value}/cases`),
+    documentsPath: computed(() => `${base.value}/documents`),
     casePath: (caseId: string) => `${base.value}/cases/${encodeURIComponent(caseId)}`,
     documentPath: (documentId: string) => `${base.value}/documents/${encodeURIComponent(documentId)}`,
   }

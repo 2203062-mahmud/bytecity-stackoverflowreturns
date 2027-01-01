@@ -34,6 +34,9 @@ beforeEach(() => {
   server = createMockServer()
   problems = []
   vi.stubGlobal('scrollTo', () => {})
+  // jsdom knows the dialog element, but not how to open it.
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {} }))
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const answer = server.handle(init.method ?? 'GET', url, init.body ? JSON.parse(String(init.body)) : undefined)
@@ -241,22 +244,61 @@ describe('changes', () => {
     expect(app.get('nav').text()).not.toContain('waiting')
   })
 
-  it('adds, replaces and removes a notice', async () => {
-    vi.stubGlobal('confirm', () => true)
+  it('asks in its own window before it suspends a bank, and does nothing on Cancel', async () => {
+    const browserPrompt = vi.fn()
+    vi.stubGlobal('confirm', browserPrompt)
+    await open('/admin/banks', 'admin@example.com')
+    await click('Suspend portal')
+    expect(app.get('dialog').text()).toContain("Suspend Byte City Bank's portal?")
+    await click('Cancel')
+    expect(app.find('dialog .window').exists()).toBe(false)
+    expect(app.text()).not.toContain('Suspended')
+
+    await click('Suspend portal')
+    await app.get('dialog .destructive').trigger('click')
+    await arrive()
+    expect(app.find('dialog .window').exists()).toBe(false)
+    expect(app.get('.toasts').text()).toContain("Byte City Bank's portal is suspended.")
+    expect(app.get('.banks > li').text()).toContain('Suspended')
+    await click('Open portal again')
+    expect(app.get('.banks > li').text()).not.toContain('Suspended')
+    expect(browserPrompt).not.toHaveBeenCalled()
+  })
+
+  it('keeps the window open and says why, when suspending fails', async () => {
+    await open('/admin/banks', 'admin@example.com')
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+      url.includes('/suspend') ? new Response('{"error":"INTERNAL","message":"Something broke."}', { status: 500 }) : answer(url, init))
+    await click('Suspend portal')
+    await app.get('dialog .destructive').trigger('click')
+    await arrive()
+    expect(app.get('dialog [role=alert]').text()).toBe("That didn't work. Something broke.")
+    await click('Cancel')
+    await click('Suspend portal')
+    expect(app.find('dialog [role=alert]').exists()).toBe(false)
+  })
+
+  it('adds, changes and removes a notice', async () => {
     await open('/bank/notices', 'bcb@example.com')
     expect(app.text()).toContain('No notices yet')
     const fill = async (title: string) => {
-      await app.get('form input').setValue(title)
-      await app.get('form textarea').setValue('Body')
-      await app.get('form').trigger('submit')
+      await app.get('dialog input').setValue(title)
+      await app.get('dialog textarea').setValue('Body')
+      await app.get('dialog form').trigger('submit')
       await arrive()
     }
+    await click('Add notice')
     await fill('First title')
     expect(app.get('article').text()).toContain('First title')
-    await click('Replace')
+    await click('Change')
+    expect(app.get<HTMLInputElement>('dialog input').element.value).toBe('First title')
     await fill('Second title')
     expect(app.findAll('article').map((one) => one.get('h2').text())).toEqual(['Second title'])
     await click('Remove')
+    expect(app.findAll('article')).toHaveLength(1)
+    await app.get('dialog .destructive').trigger('click')
+    await arrive()
     expect(app.text()).toContain('No notices yet')
   })
 
@@ -277,10 +319,12 @@ describe('changes', () => {
 
   it('keeps filters in the address', async () => {
     await open('/admin/cases', 'admin@example.com')
-    await app.get('main select').setValue('UNSURE')
-    await arrive()
+    await click('Unsure')
     expect(router.currentRoute.value.query).toEqual({ attention: 'UNSURE' })
     expect(app.get('tbody').text()).toContain('K-2')
     expect(app.get('tbody').text()).not.toContain('K-1')
+    await click('Clear filters')
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(app.get('tbody').text()).toContain('K-1')
   })
 })

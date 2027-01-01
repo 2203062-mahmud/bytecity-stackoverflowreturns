@@ -26,8 +26,9 @@ const view = ref<'steps' | 'facts'>('steps')
 
 <template>
   <div class="case">
-    <RouterLink class="back" :to="backPath"><AppIcon name="arrow-left" />All cases</RouterLink>
-    <DataState :resource="detail" not-found="This case doesn't exist, or your bank isn't involved in it.">
+    <h1 v-if="!detail.data" class="unseen">Case</h1>
+    <p class="crumb"><RouterLink class="back" :to="backPath"><AppIcon name="arrow-left" />All cases</RouterLink></p>
+    <DataState :resource="detail" edge not-found="This case doesn't exist, or your bank isn't involved in it.">
       <template #loading><CaseSkeleton /></template>
       <template #default="{ data }">
         <CaseHeader :detail="data" :totals="moneyMap.data?.totals ?? null" />
@@ -65,19 +66,23 @@ const view = ref<'steps' | 'facts'>('steps')
 </template>
 
 <style scoped>
-.case { display: grid; gap: var(--space-16); }
-.back { display: inline-flex; align-items: center; gap: var(--space-4); width: fit-content; text-decoration: none; }
+.crumb { padding: var(--space-16) var(--gutter) var(--space-8); background: var(--band); }
+.back { display: inline-flex; align-items: center; gap: var(--space-4); text-decoration: none; }
 .back:hover { text-decoration: underline; }
-.map { display: grid; gap: var(--space-16); padding-top: var(--space-24); border-top: 1px solid var(--border); }
-.columns { display: grid; grid-template-columns: 1fr 22rem; gap: var(--space-64); padding-top: var(--space-24); border-top: 1px solid var(--border); }
-.steps { display: grid; align-content: start; gap: var(--space-16); }
+.map { display: grid; gap: var(--space-16); padding: var(--space-24) var(--gutter); border-bottom: 1px solid var(--border); }
+/* Two panes from edge to edge. The steps keep a readable width inside theirs. */
+.columns { display: grid; grid-template-columns: 1fr clamp(22rem, 27vw, 32rem); min-height: calc(100dvh - var(--bar-height) - 24rem); }
+.columns > .facts { border-left: 1px solid var(--border); }
+.steps { display: grid; align-content: start; gap: var(--space-16); padding: var(--space-24) var(--gutter) var(--space-48); }
+.steps > :deep(.data) { max-width: 80rem; }
 .switch { display: none; }
 
 @media (max-width: 1023px) {
-  .switch { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--border); }
-  .switch > button { min-height: 2.75rem; padding-inline: 0; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-weight: 400; }
+  .switch { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding-inline: var(--gutter); border-bottom: 1px solid var(--border); }
+  .switch > button { min-height: 3rem; padding-inline: 0; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-weight: 400; }
   .switch > button[aria-pressed='true'] { border-bottom-color: var(--primary); color: var(--text); font-weight: 600; }
-  .columns { grid-template-columns: 1fr; padding-top: 0; border-top: 0; }
+  .columns { grid-template-columns: 1fr; }
+  .columns > .facts { border-left: 0; }
   .on-steps > .facts, .on-facts > .steps { display: none; }
   .steps > h2 { display: none; }
 }

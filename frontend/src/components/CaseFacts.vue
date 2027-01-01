@@ -104,9 +104,10 @@ const languageOf = ({ language }: CaseMessage) => ({ BANGLA: 'bn', BANGLISH: 'bn
 </template>
 
 <style scoped>
-.facts { display: grid; align-content: start; gap: var(--space-24); overflow-wrap: anywhere; }
+.facts { display: grid; align-content: start; gap: var(--space-24); padding: var(--space-24) var(--gutter) var(--space-48); background: var(--inset); overflow-wrap: anywhere; }
 section { display: grid; gap: var(--space-8); }
 section + section { padding-top: var(--space-24); border-top: 1px solid var(--border); }
+.list + p { margin-top: var(--space-16); }
 blockquote { font-size: var(--size-reading); line-height: 1.5; }
 blockquote:lang(bn) { line-height: 1.7; }
 .list { display: grid; gap: var(--space-16); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextToEnd, timeLeft } from '@/lib/countdown'
+import { endingFirst, nextToEnd, timeLeft } from '@/lib/countdown'
 import { moneyStatement, partsOfTotals, sharesOf } from '@/lib/moneyLine'
 import { CARD, drawMoneyMap, partsOfStop, type MoneyDrawing } from '@/lib/moneyMap'
 import type { Freeze, MoneyMap } from '@/lib/types'
@@ -84,7 +84,7 @@ describe('money map', () => {
     }
     expect(drawMoneyMap(map, 1000).width).toBe(1000)
     expect(drawMoneyMap(map, 100).width).toBe(3 * CARD.width + 2 * 88)
-    expect(drawMoneyMap(map, 5000).width).toBe(3 * CARD.width + 2 * 280)
+    expect(drawMoneyMap(map, 5000).width).toBe(3 * CARD.width + 2 * 420)
   })
 
   it('splits what reached an account into held, loose and sent on', () => {
@@ -131,6 +131,8 @@ describe('time left on a freeze', () => {
       freeze_id, status: freeze_id === 'released' ? 'RELEASED' : 'ACTIVE', expires_at: `2027-01-01T${time}:00+06:00`,
     })) as Freeze[]
     expect(nextToEnd(freezes, '2027-01-01T23:40:00+06:00')?.freeze_id).toBe('first')
+    expect(endingFirst(freezes, '2027-01-01T23:40:00+06:00').map((one) => one.freeze_id)).toEqual(['first', 'late', 'released'])
+    expect(endingFirst(freezes, null).map((one) => one.freeze_id)).toEqual(['late', 'first', 'released'])
   })
 
   it('says nothing when nothing is running out', () => {

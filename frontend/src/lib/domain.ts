@@ -11,6 +11,9 @@ export const BANK_NAMES: Record<BankId, string> = {
   SKY: 'Skyline Bank',
 }
 
+/** Who can issue a rule. An issuer that isn't here has no authority. */
+export const ISSUER_NAMES: Record<string, string> = { ...BANK_NAMES, CITY: 'City Banking Office' }
+
 /** `soon` is only for time that is running out. */
 export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'muted' | 'soon'
 export interface Label {

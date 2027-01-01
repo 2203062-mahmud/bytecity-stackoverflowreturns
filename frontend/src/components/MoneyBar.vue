@@ -12,6 +12,6 @@ defineProps<{ parts: MoneyPart[] }>()
 </template>
 
 <style scoped>
-.bar { display: flex; gap: 2px; height: var(--bar-height, 8px); }
+.bar { display: flex; gap: 2px; height: var(--bar-height-money, 8px); }
 .fate { flex: 0 1 0%; min-width: 6px; transition: flex-grow var(--motion); }
 </style>

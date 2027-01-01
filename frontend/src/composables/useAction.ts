@@ -6,6 +6,8 @@ export interface Action<Args extends unknown[]> {
   readonly error: ApiError | null
   /** Resolves to `true` if it worked. A second call while one is running does nothing. */
   run: (...args: Args) => Promise<boolean>
+  /** Forgets the last error, for a window that is opened again. */
+  clearError: () => void
 }
 
 /** A button or form that changes something: tracks whether it's busy and what went wrong. */
@@ -28,5 +30,8 @@ export function useAction<Args extends unknown[]>(perform: (...args: Args) => Pr
     }
   }
 
-  return reactive({ busy, error, run }) as Action<Args>
+  const clearError = () => {
+    error.value = null
+  }
+  return reactive({ busy, error, run, clearError }) as Action<Args>
 }

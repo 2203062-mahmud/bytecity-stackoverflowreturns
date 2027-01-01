@@ -1,5 +1,12 @@
 <script setup lang="ts">
-/** The golden hour over Byte City. The drawing is wider than its view box, so it fills panels of any shape. */
+import { computed, useId } from 'vue'
+
+/**
+ * The golden hour over Byte City. The drawing is wider than its view box, so it fills panels of any shape.
+ * `sunk` goes from 0, a whole sun, to 1, when it is gone. Until then a part of it always shows above the city.
+ */
+const { sunk = 0 } = defineProps<{ sunk?: number }>()
+
 const SKYLINE = [
   // left, width, height
   [-800, 70, 90], [-730, 50, 140], [-680, 90, 60], [-590, 60, 160], [-530, 70, 100], [-460, 60, 50],
@@ -12,19 +19,31 @@ const SKYLINE = [
 const city = `M -800 502 ${SKYLINE.map(([left, width, height]) => `V ${500 - height} H ${left + width}`).join(' ')} V 502 Z`
 const STRIPES = [[318, 6], [350, 9], [382, 13], [416, 17], [452, 22]] as const // top, height
 const WATER = [[300, 524, 12], [190, 556, 11], [250, 588, 9], [120, 620, 8], [170, 650, 6], [70, 678, 5]] as const // width, top, height
+const HORIZON = 500
+
+const aboveWater = useId()
+const drop = computed(() => `translateY(${sunk >= 1 ? 400 : sunk * 250}px)`)
+/** The reflection gets narrower with the sun, and ends with it. */
+const reflections = computed(() => (sunk >= 1 ? [] : WATER.map(([width, top, height]) => [width * (1 - sunk * 0.75), top, height] as const)))
 </script>
 
 <template>
   <svg viewBox="0 0 640 800" aria-hidden="true">
-    <circle class="sun" cx="320" cy="300" r="186" />
-    <rect v-for="[top, height] in STRIPES" :key="top" class="sky" x="120" :y="top" width="400" :height="height" />
+    <clipPath :id="aboveWater"><rect x="0" y="-400" width="640" :height="400 + HORIZON" /></clipPath>
+    <g :clip-path="`url(#${aboveWater})`">
+      <g class="moving" :style="{ transform: drop }">
+        <circle class="sun" cx="320" cy="300" r="186" />
+        <rect v-for="[top, height] in STRIPES" :key="top" class="sky" x="120" :y="top" width="400" :height="height" />
+      </g>
+    </g>
     <path class="city" :d="city" />
-    <rect v-for="[width, top, height] in WATER" :key="top" class="sun" :x="320 - width / 2" :y="top" :width="width" :height="height" />
+    <rect v-for="[width, top, height] in reflections" :key="top" class="sun" :x="320 - width / 2" :y="top" :width="width" :height="height" />
   </svg>
 </template>
 
 <style scoped>
 svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.moving { transition: transform 1s ease-out; }
 .sun { fill: var(--scene-sun); }
 .sky { fill: var(--scene-sky); }
 .city { fill: var(--scene-city); }

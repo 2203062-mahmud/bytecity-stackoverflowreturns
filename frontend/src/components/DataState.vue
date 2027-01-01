@@ -12,11 +12,17 @@ const props = defineProps<{
   notFound?: string
   /** Something above already says that the answers are old, so don't repeat it. */
   quiet?: boolean
+  /** For lists that reach both edges of the page: the messages then bring their own margin. */
+  edge?: boolean
 }>()
 defineSlots<{
   default(props: { data: T }): unknown
   /** The shape of the page while it loads. */
   loading?(): unknown
+  /** What to show when there is nothing, if one sentence isn't enough */
+  empty?(): unknown
+  /** What to show for a 404, if one sentence isn't enough */
+  missing?(): unknown
 }>()
 
 const failure = computed(() => {
@@ -33,8 +39,9 @@ const failure = computed(() => {
 </script>
 
 <template>
-  <div class="data">
-    <div v-if="failure" class="failure" :class="{ stale: resource.data !== null }" role="alert">
+  <div class="data" :class="{ edge }">
+    <slot v-if="resource.error?.status === 404 && $slots.missing" name="missing" />
+    <div v-else-if="failure" class="failure" :class="{ stale: resource.data !== null }" role="alert">
       <AppIcon name="circle-alert" />
       <p>{{ failure.text }}</p>
       <button v-if="failure.canRetry" type="button" :disabled="resource.loading" @click="resource.refresh">
@@ -46,14 +53,18 @@ const failure = computed(() => {
       <slot name="loading"><p class="muted" aria-hidden="true">Loading…</p></slot>
     </div>
     <template v-if="resource.data !== null">
-      <p v-if="isEmpty?.(resource.data)" class="muted">{{ empty ?? 'Nothing here yet.' }}</p>
+      <slot v-if="isEmpty?.(resource.data)" name="empty"><p class="muted">{{ empty ?? 'Nothing here yet.' }}</p></slot>
       <slot v-else :data="resource.data" />
     </template>
   </div>
 </template>
 
 <style scoped>
-.data { display: grid; gap: var(--space-24); }
+.data { display: grid; }
+.edge > .failure { padding: var(--space-24) var(--gutter); max-width: none; }
+.edge > .failure.stale { padding-block: var(--space-8); border-top: 0; }
+.failure:not(:last-child) { margin-bottom: var(--space-24); }
+.edge > .failure { margin-bottom: 0; }
 .failure { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); max-width: 42rem; }
 .failure > p { flex: 1 1 14rem; }
 .failure > .icon { color: var(--critical); }

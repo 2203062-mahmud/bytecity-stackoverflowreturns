@@ -5,6 +5,7 @@ import type { IconName } from '@/assets/icons'
 import AppIcon from '@/components/AppIcon.vue'
 import MenuButton from '@/components/MenuButton.vue'
 import PendingOfficers from '@/components/PendingOfficers.vue'
+import SunMark from '@/components/SunMark.vue'
 import RunPicker from '@/components/RunPicker.vue'
 import ThemeChoice from '@/components/ThemeChoice.vue'
 import { useAction } from '@/composables/useAction'
@@ -50,7 +51,7 @@ const isCurrent = ({ to }: PanelLink) => route.path === to || (to !== '/admin' &
     <a class="skip" href="#content" @click.prevent="content?.focus()">Skip to content</a>
     <header>
       <div class="bar">
-        <RouterLink class="brand" :to="links[0]!.to"><strong>Golden Hour</strong><span>{{ title }}</span></RouterLink>
+        <RouterLink class="brand" :to="links[0]!.to"><SunMark /><strong>Golden Hour</strong><span>{{ title }}</span></RouterLink>
         <nav aria-label="Main">
           <ul>
             <li v-for="link in links" :key="link.to" :class="{ extra: link.isExtra }">
@@ -105,10 +106,13 @@ const isCurrent = ({ to }: PanelLink) => route.path === to || (to !== '/admin' &
 .skip { position: absolute; z-index: 30; top: var(--space-8); left: var(--gutter); padding: var(--space-8) var(--space-12); background: var(--raised); border-radius: var(--radius-control); translate: 0 -200%; }
 .skip:focus { translate: 0; }
 
-header { position: sticky; z-index: 10; top: 0; background: var(--surface); border-bottom: 1px solid var(--border); }
-.bar { display: grid; grid-template: 'brand nav run account' 3.5rem / auto 1fr auto auto; align-items: center; gap: 0 var(--space-24); max-width: var(--page-width); margin-inline: auto; padding-inline: var(--gutter); }
-.brand { grid-area: brand; display: flex; align-items: baseline; gap: var(--space-8); color: var(--text); text-decoration: none; white-space: nowrap; }
-.brand::after { content: ''; align-self: center; width: 1px; height: 1.25rem; margin-left: var(--space-16); background: var(--border); }
+/* Dark in both themes. Everything inside uses the dark colours, so it needs none of its own. */
+header { position: sticky; z-index: 10; top: 0; background: var(--bar); border-bottom: 1px solid var(--bar); }
+:root[data-theme='dark'] header { border-bottom-color: var(--border); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) header { border-bottom-color: var(--border); } }
+.bar { color-scheme: dark; display: grid; grid-template: 'brand nav run account' 3.5rem / auto 1fr auto auto; align-items: center; gap: 0 var(--space-24); padding-inline: var(--gutter); background: inherit; color: var(--text); }
+.brand { grid-area: brand; display: flex; align-items: center; gap: var(--space-8); color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand::after { content: ''; width: 1px; height: 1.25rem; margin-left: var(--space-16); background: var(--border); }
 .brand span { overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
 .run { grid-area: run; }
 .account { grid-area: account; }
@@ -129,7 +133,9 @@ nav > ul > li > a[aria-current]::after { content: ''; position: absolute; inset:
 nav > ul > li > a:focus-visible { outline-offset: -2px; }
 .on-phone, .more { display: none; }
 
-main { max-width: var(--page-width); margin-inline: auto; padding: var(--space-32) var(--gutter) var(--space-64); }
+.panel { display: flex; flex-direction: column; min-height: 100dvh; }
+main { flex: 1; display: grid; }
+main > :deep(*) { grid-area: 1 / 1; align-content: start; }
 
 @media (max-width: 1179px) {
   .bar { grid-template: 'brand run account' 3rem 'nav nav nav' 2.5rem / 1fr auto auto; gap: 0 var(--space-16); }
@@ -138,10 +144,11 @@ main { max-width: var(--page-width); margin-inline: auto; padding: var(--space-3
 @media (max-width: 639px) {
   header { position: static; }
   .bar { grid-template: 'brand run account' 3.5rem / 1fr auto auto; gap: 0 var(--space-8); }
-  .brand { display: grid; gap: 0; line-height: 1.35; }
+  .brand { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--space-12); line-height: 1.35; }
+  .brand > svg { grid-row: span 2; }
   .brand span { font-size: var(--size-caption); }
 
-  nav { position: fixed; z-index: 10; inset: auto 0 0; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+  nav { position: fixed; z-index: 10; inset: auto 0 0; background: inherit; border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
   nav > ul { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; height: 3.5rem; margin: 0; }
   nav > ul > li > a, .more :deep(.menu > button) { position: relative; flex-direction: column; justify-content: center; gap: 2px; width: 100%; height: 3.5rem; padding: 0; font-size: var(--size-caption); font-weight: 400; }
   .more :deep(.menu > button) { background: none; border: 0; border-radius: 0; color: var(--muted); }
@@ -156,6 +163,6 @@ main { max-width: var(--page-width); margin-inline: auto; padding: var(--space-3
   .more-links a[aria-current] { color: var(--primary); font-weight: 600; }
   .more-links li + li { border-top: 1px solid var(--border); }
 
-  main { padding-top: var(--space-16); padding-bottom: calc(3.5rem + var(--space-48)); }
+  main { padding-bottom: calc(3.5rem + env(safe-area-inset-bottom)); }
 }
 </style>

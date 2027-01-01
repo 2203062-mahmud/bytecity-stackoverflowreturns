@@ -18,5 +18,7 @@ export default defineConfig(({ mode }) => ({
             '/api': { target: backend, changeOrigin: true, headers: { origin: backend } },
           },
   },
+  // Keeps light-dark() in the built CSS. The stand-in for older browsers can't make one area dark on a light page.
+  build: { cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'] },
   test: { environment: 'jsdom' },
 }))

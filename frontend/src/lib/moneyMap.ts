@@ -5,7 +5,7 @@ import type { MoneyMap, MoneyNode } from './types'
 export const CARD = { width: 168, height: 100 }
 /** Each account starts with a bar, and the arrows join those bars into one line. */
 export const BAR = 8
-const COLUMN_GAP = { min: 88, max: 280 }
+const COLUMN_GAP = { min: 88, max: 420 }
 const ROW_GAP = 20
 /** Room kept free between cards for an arrow that passes a column without stopping there. */
 const LANE_HEIGHT = 28

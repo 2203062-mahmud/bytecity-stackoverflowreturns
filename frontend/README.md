@@ -23,6 +23,7 @@ With `dev:mock`, sign in with any password as `admin@example.com`, `bcb@example.
 | `src/lib/` | Plain code without Vue: API calls, types, labels, formatting, access rules |
 | `src/composables/` | Loading, polling and changing data. Pages use these and never call the API directly |
 | `src/components/`, `src/layouts/` | Shared pieces |
+| `src/styles/` | Colours, sizes and how plain HTML looks. The design rules are in [CLAUDE.md](CLAUDE.md) |
 | `src/pages/` | `auth`, `admin`, `bank`, and `shared` for pages that both panels use |
 
 - `useResource` loads and polls data, and `useAction` runs a change. Build new composables on these two.

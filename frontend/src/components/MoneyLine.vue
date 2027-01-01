@@ -2,12 +2,10 @@
 import { computed } from 'vue'
 import MoneyBar from './MoneyBar.vue'
 import { taka } from '@/lib/format'
-import { partsOfTotals, sharesOf } from '@/lib/moneyLine'
-import type { MoneyMap } from '@/lib/types'
+import { sharesOf, type MoneyPart } from '@/lib/moneyLine'
 
-const props = defineProps<{ totals: MoneyMap['totals'] }>()
-const parts = computed(() => partsOfTotals(props.totals))
-const shares = computed(() => sharesOf(parts.value.map((part) => part.amount)))
+const props = defineProps<{ parts: MoneyPart[] }>()
+const shares = computed(() => sharesOf(props.parts.map((part) => part.amount)))
 </script>
 
 <template>
@@ -23,7 +21,7 @@ const shares = computed(() => sharesOf(parts.value.map((part) => part.amount)))
 </template>
 
 <style scoped>
-.line { --bar-height: 20px; display: grid; gap: var(--space-12); }
+.line { --bar-height-money: 28px; display: grid; gap: var(--space-12); }
 dl { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-32); }
 dt { display: flex; align-items: center; gap: var(--space-8); color: var(--muted); font-size: var(--size-small); }
 dt .fate { width: 12px; height: 12px; }

@@ -24,6 +24,11 @@
   --primary-hover: light-dark(#105e56, #76cbbe);
   --primary-active: light-dark(#10534d, #8ad1c7);
   --critical-hover: light-dark(#f8edef, #352b30);
+  --page: light-dark(#ffffff, #0e1518); /* Behind lists and text */
+  --band: light-dark(#e9eeed, #162024); /* The top of each page. Muted text still has 4.5:1 on it */
+  --inset: light-dark(#f5f7f6, #162024); /* Side panes, decisions, and the row under the pointer */
+  --bar: light-dark(#13211f, #0a1012); /* The app's top bar: the colour of the skyline */
+  --scrim: light-dark(rgb(19 33 31 / 0.5), rgb(0 0 0 / 0.6)); /* Behind a dialog */
   --shadow: light-dark(rgb(19 33 31 / 0.14), transparent); /* Dark mode shows height with --raised instead */
 
   /* The picture beside the sign-in form, in palette colours: the sun is dark mode's --accent in both themes. */
@@ -39,6 +44,7 @@
   --size-title: 1.25rem;
   --size-statement: 1.75rem;
   --size-display: 2.5rem;
+  --size-hero: clamp(1.75rem, 1rem + 2.6vw, 3.5rem); /* The one fact a page leads with */
 
   --space-4: 0.25rem;
   --space-8: 0.5rem;
@@ -52,15 +58,16 @@
   --radius-control: 4px;
   --radius-float: 6px;
   --control-height: 2.25rem;
+  --bar-height: 3.5rem;
   --motion: 150ms ease-out;
 
   /* The space between the page and the edge of the screen. */
   --gutter: var(--space-16);
-  --page-width: 90rem;
 }
 :root[data-theme='dark'] { color-scheme: dark; }
 :root[data-theme='light'] { color-scheme: light; }
 
 @media (min-width: 640px) { :root { --gutter: var(--space-24); } }
 @media (min-width: 1180px) { :root { --gutter: var(--space-32); } }
+@media (min-width: 640px) and (max-width: 1179px) { :root { --bar-height: 5.5rem; } }
 @media (pointer: coarse) { :root { --control-height: 2.75rem; } }

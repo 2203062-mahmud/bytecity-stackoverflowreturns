@@ -5,7 +5,7 @@ import StatusText from './StatusText.vue'
 import { nextToEnd, timeLeft } from '@/lib/countdown'
 import { ATTENTION, BANK_NAMES, CASE_KIND, CASE_STATE, OUTCOME, humanise, labelOf } from '@/lib/domain'
 import { taka, timeOnly } from '@/lib/format'
-import { moneyStatement } from '@/lib/moneyLine'
+import { moneyStatement, partsOfTotals } from '@/lib/moneyLine'
 import type { CaseDetail, MoneyMap } from '@/lib/types'
 
 /** What matters first: how much of the money is held, and how long it stays held. */
@@ -43,7 +43,7 @@ const left = computed(() => (urgent.value ? timeLeft(urgent.value, props.detail.
           <template v-if="urgent.needs.length">Still needed: {{ urgent.needs.map(humanise).join(', ').toLowerCase() }}.</template>
         </p>
       </div>
-      <MoneyLine v-if="hasMoney && totals?.stolen" class="line" :totals="totals" />
+      <MoneyLine v-if="hasMoney && totals?.stolen" class="line" :parts="partsOfTotals(totals)" />
     </div>
 
     <p v-if="detail.view === 'TRAIL_BANK'" class="muted reading">
@@ -54,23 +54,28 @@ const left = computed(() => (urgent.value ? timeLeft(urgent.value, props.detail.
 </template>
 
 <style scoped>
-header { display: grid; gap: var(--space-8); }
+header { display: grid; gap: var(--space-8); padding: var(--space-8) var(--gutter) var(--space-32); background: var(--band); border-bottom: 1px solid var(--border); }
 .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-16); }
 h1 { font-size: var(--size-title); letter-spacing: 0; }
 .attention { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-12); font-size: var(--size-reading); }
 .flag { font-weight: 600; }
 
-.money { display: grid; grid-template-columns: 1fr minmax(16rem, 22rem); align-items: end; gap: var(--space-16) var(--space-48); margin-block: var(--space-16) var(--space-8); }
-.statement { grid-column: 1; font-size: var(--size-display); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; text-wrap: balance; }
-.none .statement { color: var(--muted); font-size: var(--size-title); font-weight: 400; letter-spacing: 0; }
+.money { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-24) var(--space-48); margin-top: var(--space-24); }
+.statement { grid-column: 1; font-size: var(--size-hero); font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance; }
+.none .statement { color: var(--muted); font-size: var(--size-statement); font-weight: 400; letter-spacing: -0.01em; }
 .line { grid-column: 1 / -1; }
-.left { font-size: var(--size-title); font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
-.soon .left { color: var(--accent); }
-.bad .left { color: var(--critical); }
+.deadline { max-width: 24rem; padding-left: var(--space-24); border-left: 2px solid currentColor; }
+.deadline.muted { border-color: var(--border); }
+.deadline.soon { border-color: var(--accent); }
+.deadline.bad { border-color: var(--critical); }
+.deadline > p { color: var(--text); }
+.deadline > .left { font-size: var(--size-statement); font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.deadline.soon > .left { color: var(--accent); }
+.deadline.bad > .left { color: var(--critical); }
 
 @media (max-width: 899px) {
   .money { grid-template-columns: 1fr; }
   .line { grid-row: 2; }
-  .statement { font-size: var(--size-statement); }
+  .deadline { max-width: none; padding-left: var(--space-16); }
 }
 </style>

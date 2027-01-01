@@ -42,5 +42,5 @@ svg { position: absolute; inset: 0; overflow: visible; }
 .arrow { fill: none; stroke: var(--outline); }
 marker { fill: var(--outline); }
 li { position: absolute; }
-.amount { position: absolute; translate: -50% -50%; padding-inline: var(--space-4); background: var(--bg); font-size: var(--size-small); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amount { position: absolute; translate: -50% -50%; padding-inline: var(--space-4); background: var(--page); font-size: var(--size-small); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

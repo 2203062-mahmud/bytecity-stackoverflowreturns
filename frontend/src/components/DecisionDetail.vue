@@ -68,7 +68,7 @@ const { isAdmin, documentPath } = usePanel()
 </template>
 
 <style scoped>
-article { display: grid; gap: var(--space-16); padding: var(--space-16) var(--space-24) var(--space-24); background: var(--surface); border-block: 1px solid var(--border); }
+article { display: grid; gap: var(--space-16); padding: var(--space-16) var(--space-24) var(--space-24); background: var(--inset); border: 1px solid var(--border); }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-16); }
 h3 { font-size: var(--size-reading); }
 .verdict { font-weight: 600; }
@@ -78,7 +78,7 @@ dt { color: var(--muted); }
 dd ul { display: grid; gap: var(--space-4); }
 dd { overflow-wrap: anywhere; }
 @media (max-width: 639px) {
-  article { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); }
+  article { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); border-inline: 0; }
   dl { gap: var(--space-12); }
   dl > div { grid-template-columns: 1fr; gap: 0; }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ToastHost from '@/components/ToastHost.vue'
 import { useSession } from '@/composables/useSession'
 import FrontDoor from '@/layouts/FrontDoor.vue'
 
@@ -15,4 +16,5 @@ const reloadPage = () => window.location.reload()
     <button type="button" class="primary" @click="reloadPage">Try again</button>
   </FrontDoor>
   <RouterView v-else />
+  <ToastHost />
 </template>

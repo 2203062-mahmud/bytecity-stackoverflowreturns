@@ -17,3 +17,9 @@ export const nextToEnd = (freezes: Freeze[], cityNow: string | null): Freeze | u
   freezes
     .filter((freeze) => timeLeft(freeze, cityNow))
     .sort((a, b) => Date.parse(a.expires_at!) - Date.parse(b.expires_at!))[0]
+
+/** What runs out first comes first. Everything else keeps its place after that. */
+export function endingFirst(freezes: Freeze[], cityNow: string | null): Freeze[] {
+  const endOf = (freeze: Freeze) => (timeLeft(freeze, cityNow) ? Date.parse(freeze.expires_at!) : Infinity)
+  return [...freezes].sort((a, b) => (endOf(a) === endOf(b) ? 0 : endOf(a) - endOf(b)))
+}
