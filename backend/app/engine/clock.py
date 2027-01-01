@@ -1,7 +1,15 @@
 """The city clock. City time keeps running between events, so it is calculated."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+# The database gives times back in UTC, but rules name hours and dates of the city.
+CITY_TIME = timezone(timedelta(hours=6))
+
+CLOSING_WINDOW = timedelta(minutes=5)  # Before the run ends, every open case is closed.
+# Neon's circular says 30 minutes, but the city ended every freeze we saw after exactly 20.
+TEMPORARY_FREEZE = timedelta(minutes=20)
+RENEW_BEFORE = timedelta(minutes=10)  # A renewal takes about 6 minutes.
 
 
 @dataclass(frozen=True)
@@ -36,4 +44,9 @@ def city_clock(run) -> CityClock | None:
     """The run's clock, or None before the run has started."""
     if run.clock_at is None or run.clock_real is None or run.seconds_per_minute is None:
         return None
-    return CityClock(run.clock_at, run.clock_real, run.seconds_per_minute, run.ends_at)
+    return CityClock(
+        run.clock_at.astimezone(CITY_TIME),
+        run.clock_real,
+        run.seconds_per_minute,
+        run.ends_at.astimezone(CITY_TIME) if run.ends_at else None,
+    )

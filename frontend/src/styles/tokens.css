@@ -27,7 +27,10 @@
   --page: light-dark(#ffffff, #0e1518); /* Behind lists and text */
   --band: light-dark(#e9eeed, #162024); /* The top of each page. Muted text still has 4.5:1 on it */
   --inset: light-dark(#f5f7f6, #162024); /* Side panes, decisions, and the row under the pointer */
-  --bar: light-dark(#13211f, #0a1012); /* The app's top bar: the colour of the skyline */
+  --bar: light-dark(#f5f7f6, #0a1012); /* The sidebar, and the bars on a phone */
+  --bar-tile: light-dark(#ffffff, rgb(236 242 241 / 0.06));
+  --bar-hover: light-dark(rgb(19 33 31 / 0.06), rgb(236 242 241 / 0.09));
+  --bar-current: light-dark(rgb(15 107 98 / 0.12), rgb(92 194 179 / 0.18));
   --scrim: light-dark(rgb(19 33 31 / 0.5), rgb(0 0 0 / 0.6)); /* Behind a dialog */
   --shadow: light-dark(rgb(19 33 31 / 0.14), transparent); /* Dark mode shows height with --raised instead */
 
@@ -37,14 +40,14 @@
   --scene-city: light-dark(#13211f, #0e1518);
 
   --font: 'IBM Plex Sans', 'Noto Sans Bengali', system-ui, sans-serif;
-  --size-caption: 0.75rem;
-  --size-small: 0.8125rem;
-  --size-data: 0.875rem;
-  --size-reading: 1rem;
-  --size-title: 1.25rem;
-  --size-statement: 1.75rem;
-  --size-display: 2.5rem;
-  --size-hero: clamp(1.75rem, 1rem + 2.6vw, 3.5rem); /* The one fact a page leads with */
+  --size-caption: 0.8125rem; /* 13px */
+  --size-small: 0.9375rem; /* 15px */
+  --size-data: 1rem; /* 16px, the normal size */
+  --size-reading: 1.125rem; /* 18px */
+  --size-title: 1.5rem; /* 24px */
+  --size-statement: 2rem; /* 32px */
+  --size-display: 2.75rem; /* 44px */
+  --size-hero: clamp(2rem, 1.1rem + 3cqi, 4.25rem); /* The one fact a page leads with. It follows the page's width */
 
   --space-4: 0.25rem;
   --space-8: 0.5rem;
@@ -57,8 +60,8 @@
 
   --radius-control: 4px;
   --radius-float: 6px;
-  --control-height: 2.25rem;
-  --bar-height: 3.5rem;
+  --radius-card: 12px;
+  --control-height: 2.5rem;
   --motion: 150ms ease-out;
 
   /* The space between the page and the edge of the screen. */
@@ -69,5 +72,4 @@
 
 @media (min-width: 640px) { :root { --gutter: var(--space-24); } }
 @media (min-width: 1180px) { :root { --gutter: var(--space-32); } }
-@media (min-width: 640px) and (max-width: 1179px) { :root { --bar-height: 5.5rem; } }
 @media (pointer: coarse) { :root { --control-height: 2.75rem; } }

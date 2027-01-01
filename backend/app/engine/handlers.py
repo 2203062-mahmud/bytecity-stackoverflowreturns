@@ -95,7 +95,7 @@ async def freeze_lapsed(services: Services, event: Event) -> None:
 
 
 async def rule_change(services: Services, event: Event) -> None:
-    from app.engine.theft import handle_rule_change
+    from app.engine.rule_change import handle_rule_change
 
     await handle_rule_change(services, event)
 
@@ -114,9 +114,7 @@ async def run_ended(services: Services, event: Event) -> None:
         ).all()
     for case_id in case_ids:
         try:
-            await continue_case(
-                services, case_id, event.at, closing=True, notify_city=False
-            )
+            await continue_case(services, case_id, event.at, closing=True)
         except Exception:
             logger.exception("Could not finish case %s", case_id)
     await end_run(services.sessions, event.run_id)

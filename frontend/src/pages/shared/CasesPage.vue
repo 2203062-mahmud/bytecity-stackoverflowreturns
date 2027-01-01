@@ -16,7 +16,7 @@ import { usePanel } from '@/composables/usePanel'
 import type { CaseFilters } from '@/lib/api'
 import { ATTENTION, BANK_NAMES, CASE_KIND, CASE_STATE, CASE_STATE_FILTER, OUTCOME, labelOf, type Label } from '@/lib/domain'
 import { count, dateTime, taka } from '@/lib/format'
-import type { MoneyPart } from '@/lib/moneyLine'
+import { frozenShare } from '@/lib/moneyLine'
 import type { CaseSummary } from '@/lib/types'
 
 const { isAdmin, casePath } = usePanel()
@@ -33,12 +33,6 @@ const note = computed(() => {
 const bankOptions: Record<string, Label> = Object.fromEntries(
   Object.entries(BANK_NAMES).map(([id, text]) => [id, { text, tone: 'muted' }]),
 )
-/** The list knows only how much is frozen, so the rest of the line stays neutral. */
-const partsOf = ({ amount_stolen, amount_frozen }: CaseSummary): MoneyPart[] =>
-  ([
-    { fate: 'frozen', text: '', amount: amount_frozen },
-    { fate: 'moved', text: '', amount: amount_stolen - amount_frozen },
-  ] satisfies MoneyPart[]).filter((part) => part.amount > 0)
 const namesOf = (item: CaseSummary) => item.banks_involved.map((bank) => BANK_NAMES[bank]).join(', ')
 </script>
 
@@ -90,7 +84,7 @@ const namesOf = (item: CaseSummary) => item.banks_involved.map((bank) => BANK_NA
               <td role="cell" class="money">
                 <template v-if="item.amount_stolen > 0">
                   <p><strong>{{ count(item.amount_frozen) }}</strong> of {{ taka(item.amount_stolen) }} frozen</p>
-                  <MoneyBar :parts="partsOf(item)" />
+                  <MoneyBar :parts="frozenShare(item)" />
                 </template>
                 <span v-else class="muted">No stolen money found</span>
               </td>
@@ -115,14 +109,12 @@ const namesOf = (item: CaseSummary) => item.banks_involved.map((bank) => BANK_NA
 .money p { margin-bottom: var(--space-4); font-variant-numeric: tabular-nums; }
 .banks { width: 20%; }
 .on-tablet { display: none; }
-@media (max-width: 1023px) and (min-width: 720px) {
+@container page (max-width: 1099px) and (min-width: 900px) {
   .sheet :is(th, td):nth-child(5) { display: none; }
   .on-tablet { display: block; }
   .money { min-width: 10rem; }
-  .why p { -webkit-line-clamp: 4; }
-  .opened { max-width: 5rem; white-space: normal; }
 }
-@media (max-width: 719px) {
+@container page (max-width: 899px) {
   tr { grid-template: 'id state' auto 'why why' auto 'money money' auto 'banks opened' auto / 1fr auto; }
   .id { grid-area: id; display: flex; align-items: baseline; gap: var(--space-12); }
   .state { grid-area: state; place-self: center end; }

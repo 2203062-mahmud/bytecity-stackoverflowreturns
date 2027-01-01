@@ -2,8 +2,9 @@
 
 import asyncio
 import logging
+import sys
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 
@@ -16,18 +17,33 @@ from app.db.models import (
     Decision,
     Freeze,
     MoneyFlow,
+    RulePolicyRow,
     Run,
     SeenAccount,
     SeenTransfer,
     Timeline,
 )
-from app.engine.clock import city_clock
+from app.engine.accepted_freeze import record_accepted_freeze
+from app.engine.action_log import (
+    actions_of,
+    answer_status,
+    approval_for,
+    is_open,
+    may_escalate,
+    refusals_of,
+)
+from app.engine.clock import CLOSING_WINDOW, RENEW_BEFORE, city_clock
 from app.engine.files import read_attachments
 from app.engine.handlers import Services
 from app.engine.judgement import Judgement, judge_account
 from app.engine.privacy import safe_reply
 from app.engine.questions import answer_from_documents
-from app.engine.triage import looks_like_question, looks_like_release, reply_language
+from app.engine.triage import (
+    looks_like_question,
+    looks_like_release,
+    looks_like_theft,
+    reply_language,
+)
 from app.investigate.ledger import trace
 from app.investigate.signals import AccountFacts
 from app.llm.contract import (
@@ -36,14 +52,30 @@ from app.llm.contract import (
     Language,
     LLMUnavailableError,
     MessageInput,
+    MessageUnderstanding,
     StoryType,
     Verdict,
 )
 from app.llm.fallback import FallbackLLMService
-from app.rules.gate import GateRefusal, plan_confirm, plan_freeze, split_amounts
-from app.rules.load import channels_for, policies_for
+from app.rules.gate import FreezePlan, GateRefusal, plan_freeze, split_amounts
+from app.rules.load import channels_for, load_run_documents, policies_for
+from app.rules.refusals import Refusal, allowed_policies, needs_approval, next_request
 
 logger = logging.getLogger(__name__)
+
+# What a caller may be told when a case ends without a freeze of their own money to report.
+CALLER_NOTES = {
+    "DUPLICATE": "The report was received. It is already being handled",
+    "RELEASED": "The money that was blocked on the account is free to use again",
+    "RELEASE_REFUSED": "The money stays blocked for now",
+}
+NEXT_STEPS = {
+    "RELEASE_REFUSED": [
+        "To challenge this, visit your bank with proof of where the money came from"
+    ],
+}
+
+CONFIRM_WITHOUT_REPORT = 25000  # Above this, making a freeze permanent needs a police report.
 
 THEFT_STORIES = {
     StoryType.UNAUTHORISED,
@@ -63,7 +95,7 @@ async def handle_message(services: Services, event) -> None:
 
     owner_accounts = set(payload["customer"]["accounts"])
     left_caller = bool(transfer and transfer["from_account"] in owner_accounts)
-    theft = left_caller or understanding.intent == Intent.THEFT_REPORT
+    theft = _reports_theft(understanding, payload["text"], left_caller)
     if understanding.story in {StoryType.GOODS_DISPUTE, StoryType.PRIVATE_DISPUTE}:
         theft = False
     language = reply_language(payload["text"], understanding.language)
@@ -94,6 +126,10 @@ async def handle_message(services: Services, event) -> None:
         await _reply_without_case(services, payload, language)
         return
 
+    from app.engine.missing_transfer import covered_elsewhere, transfer_from_message
+
+    if not left_caller:
+        transfer = await transfer_from_message(services, event.run_id, payload, understanding)
     case = await _open_case(services, event, payload, understanding, transfer)
     if payload.get("attachments"):
         await read_attachments(
@@ -105,9 +141,27 @@ async def handle_message(services: Services, event) -> None:
         )
     if transfer is None:
         await _note(services, case, event.at, "LOOKUP", "The claimed transfer was not found")
-        await _ask(services, case, "TRANSACTION_ID")
+        await _continue(services, case.id, event.at)
+        return
+    if await covered_elsewhere(services, case, transfer["ref"]):
+        await _close(services, case, [], [], event.at, outcome="DUPLICATE")
         return
     await _investigate(services, case, transfer, event.at)
+
+
+def _reports_theft(understanding: MessageUnderstanding, text: str, left_caller: bool) -> bool:
+    """Code reads the words itself when the models are down or unsure.
+
+    `left_caller` says that the message names a transfer out of the caller's own account. That
+    alone proves nothing: people also ask whether their payment arrived.
+    """
+    if understanding.intent == Intent.THEFT_REPORT or (left_caller and looks_like_theft(text)):
+        return True
+    if understanding.intent != Intent.UNCLEAR:
+        return False
+    if left_caller:
+        return not looks_like_question(text)
+    return looks_like_theft(text) and not looks_like_release(text)
 
 
 async def handle_action_result(services: Services, event) -> None:
@@ -123,17 +177,14 @@ async def handle_action_result(services: Services, event) -> None:
         action.result = result
         case = await session.get_one(Case, action.case_id)
         listed = action.type == "LIST_REQUESTS"
+        refused_basis = None
+        if action.type == "REQUEST_FREEZE" and result.get("reason") == "BASIS_INVALID":
+            refused_basis = action.body["basis"]
+        files = []
+        is_police_report = action.body.get("info") == "POLICE_REPORT"
         if action.type == "ASK_CALLER" and result.get("status") == "AVAILABLE":
-            if result.get("evidence_id"):
-                if action.body.get("info") == "POLICE_REPORT":
-                    files = result.get("attachments") or []
-                    case.police_report_id = files[0]["id"] if files else result["evidence_id"]
-                    police_files = files
-                else:
-                    case.statement_id = result["evidence_id"]
-                    police_files = []
-        else:
-            police_files = []
+            files = result.get("attachments") or []
+            _keep_statement(case, action.body["info"], result)
         if action.type == "CONFIRM_FREEZE" and result.get("status") == "ACCEPTED":
             freeze = await session.scalar(
                 select(Freeze).where(
@@ -144,9 +195,9 @@ async def handle_action_result(services: Services, event) -> None:
             if freeze:
                 freeze.kind = "PERMANENT"
                 freeze.status = "ACTIVE"
+                freeze.basis = action.body["basis"]
+                freeze.evidence = action.body["evidence"]
                 freeze.expires_at = None
-                freeze.basis = action.body.get("basis") or freeze.basis
-                freeze.evidence = action.body.get("evidence") or freeze.evidence
         if action.type == "RELEASE_FREEZE" and result.get("status") == "ACCEPTED":
             freeze = await session.scalar(
                 select(Freeze).where(
@@ -157,40 +208,44 @@ async def handle_action_result(services: Services, event) -> None:
             if freeze:
                 freeze.status = "RELEASED"
         if action.type == "REQUEST_FREEZE" and result.get("status") == "ACCEPTED":
-            expires = None
-            if result.get("kind") == "TEMPORARY":
-                expires = event.at + timedelta(minutes=30)
-            session.add(
-                Freeze(
-                    run_id=event.run_id,
-                    case_id=case.id,
-                    city_freeze_id=result["freeze_id"],
-                    account_id=action.body["account_id"],
-                    bank=action.body.get("bank") or _bank_of(action.body["account_id"]),
-                    amount=action.body["amount"],
-                    basis=action.body["basis"],
-                    kind=result.get("kind") or "PERMANENT",
-                    status="ACTIVE",
-                    expires_at=expires,
-                    evidence=action.body.get("evidence") or [],
-                )
-            )
-            case.amount_frozen += action.body["amount"]
+            await record_accepted_freeze(session, action, event.at)
         case_id = case.id
         city_run_id = event.payload["run_id"]
-    if police_files:
-        readings = await read_attachments(
-            services, event.run_id, city_run_id, case_id, police_files
-        )
-        if readings and not readings[0].matches_records:
+    if files:
+        readings = await read_attachments(services, event.run_id, city_run_id, case_id, files)
+        if is_police_report and not readings[0].matches_records:
             async with services.sessions.begin() as session:
                 stored = await session.get_one(Case, case_id)
                 stored.police_report_id = None
     if listed:
-        from app.engine.recover import apply_request_list
+        from app.engine.recover import apply_request_list, list_requests
 
-        await apply_request_list(services, case_id, result.get("requests") or [])
+        if await apply_request_list(services, case_id, result.get("requests") or []):
+            await list_requests(services, case_id)
+    if refused_basis:
+        await _reload_rules(services, event.run_id, city_run_id, refused_basis)
     await _continue(services, case_id, event.at)
+
+
+def _keep_statement(case: Case, info: str, answer: dict) -> None:
+    """Remember the id of what the caller sent, to use it as evidence."""
+    if info == "POLICE_REPORT":
+        files = answer.get("attachments") or []
+        case.police_report_id = files[0]["id"] if files else answer.get("evidence_id")
+    elif answer.get("evidence_id"):
+        case.statement_id = answer["evidence_id"]
+
+
+async def _reload_rules(services: Services, run_id: uuid.UUID, city_run: str, basis: str) -> None:
+    """A bank refused a document that we believed in, so read its documents again."""
+    async with services.sessions() as session:
+        believed = await session.scalar(
+            select(RulePolicyRow.id)
+            .where(RulePolicyRow.run_id == run_id, RulePolicyRow.basis == basis)
+            .limit(1)
+        )
+    if believed is not None:
+        await load_run_documents(services, run_id, city_run)
 
 
 async def handle_caller_update(services: Services, event) -> None:
@@ -200,11 +255,8 @@ async def handle_caller_update(services: Services, event) -> None:
         if link is None:
             return
         case = await session.get_one(Case, link.case_id)
-        if payload.get("info") == "POLICE_REPORT":
-            files = payload.get("attachments") or []
-            case.police_report_id = files[0]["id"] if files else payload.get("evidence_id")
-        elif payload.get("evidence_id"):
-            case.statement_id = payload["evidence_id"]
+        _keep_statement(case, payload.get("info"), payload)
+        await _answer_question(session, case, payload)
         case_id = case.id
         city_run = payload["run_id"]
         attachments = payload.get("attachments") or []
@@ -216,6 +268,24 @@ async def handle_caller_update(services: Services, event) -> None:
                 stored = await session.get_one(Case, case_id)
                 stored.police_report_id = None
     await _continue(services, case_id, event.at)
+
+
+async def _answer_question(session, case: Case, payload: dict) -> None:
+    """A late answer belongs to the question that the caller first answered with LATER."""
+    question = await session.scalar(
+        select(Action)
+        .where(
+            Action.case_id == case.id,
+            Action.type == "ASK_CALLER",
+            Action.body["info"].astext == payload.get("info"),
+        )
+        .order_by(Action.created_at.desc())
+        .limit(1)
+    )
+    if question is not None:
+        answer = {name: payload.get(name) for name in ("evidence_id", "text", "attachments")}
+        question.status = "DONE"
+        question.result = {"status": "AVAILABLE", **answer}
 
 
 async def handle_transfer_seen(services: Services, event) -> None:
@@ -302,23 +372,13 @@ async def _investigate(services: Services, case: Case, transfer: dict, at: datet
 
 
 async def continue_case(
-    services: Services,
-    case_id: uuid.UUID,
-    at: datetime,
-    *,
-    closing: bool = False,
-    notify_city: bool = True,
+    services: Services, case_id: uuid.UUID, at: datetime, *, closing: bool = False
 ) -> None:
-    await _continue(services, case_id, at, closing=closing, notify_city=notify_city)
+    await _continue(services, case_id, at, closing=closing)
 
 
 async def _continue(
-    services: Services,
-    case_id: uuid.UUID,
-    at: datetime,
-    *,
-    closing: bool = False,
-    notify_city: bool = True,
+    services: Services, case_id: uuid.UUID, at: datetime, *, closing: bool = False
 ) -> None:
     async with services.sessions() as session:
         case = await session.get_one(Case, case_id)
@@ -342,9 +402,13 @@ async def _continue(
     if release_case is not None:
         from app.engine.release import resume_release
 
-        await resume_release(
-            services, release_case, at, closing=closing, notify_city=notify_city
-        )
+        await resume_release(services, release_case, at, closing=closing)
+        return
+
+    if not flows and not await _known_transfer(services, case):
+        from app.engine.missing_transfer import identify_theft
+
+        await identify_theft(services, case, at, closing=closing)
         return
 
     clock = city_clock(run)
@@ -377,33 +441,27 @@ async def _continue(
                 Action.type.in_(["REQUEST_FREEZE", "CONFIRM_FREEZE", "RELEASE_FREEZE", "ESCALATE"]),
             )
         )
+    from app.engine.rule_change import confirm_reviewed_freezes
+
     await _confirm_ready_freezes(services, case, freezes, city_now)
+    await confirm_reviewed_freezes(services, case, freezes)
     async with services.sessions() as session:
-        case = await session.get_one(Case, case_id)
-        run = await session.get_one(Run, case.run_id)
         freezes = list(await session.scalars(select(Freeze).where(Freeze.case_id == case_id)))
-        pending = await session.scalar(
-            select(func.count()).where(
-                Action.case_id == case_id,
-                Action.status.in_(["SENT", "UNKNOWN", "PENDING"]),
-                Action.type.in_(["REQUEST_FREEZE", "CONFIRM_FREEZE", "RELEASE_FREEZE", "ESCALATE"]),
-            )
-        )
-    temporary = any(f.kind == "TEMPORARY" and f.status == "ACTIVE" for f in freezes)
-    under_review = any(f.status == "UNDER_REVIEW" for f in freezes)
+    unsettled = any(
+        f.status == "UNDER_REVIEW" or (f.kind == "TEMPORARY" and f.status == "ACTIVE")
+        for f in freezes
+    )
     frozen_on = {}
     for freeze in freezes:
         if freeze.status == "ACTIVE":
             frozen_on[freeze.account_id] = frozen_on.get(freeze.account_id, 0) + freeze.amount
     moving = any(flow.left > frozen_on.get(flow.account_id, 0) for flow in flows)
-    closing_window = bool(run.ends_at and city_now >= run.ends_at - timedelta(minutes=5))
-    if pending and notify_city and run.status != "ENDED":
-        return
-    if (temporary or under_review) and not closing:
+    closing_window = bool(run.ends_at and city_now >= run.ends_at - CLOSING_WINDOW)
+    if (pending or unsettled) and not closing:
         return
     if moving and not closing_window and not closing:
         return
-    await _close(services, case, freezes, flows, at, notify_city=notify_city)
+    await _close(services, case, freezes, flows, at)
 
 
 async def _judge(services: Services, case: Case, flow: MoneyFlow) -> tuple[MoneyFlow, Judgement]:
@@ -413,19 +471,25 @@ async def _judge(services: Services, case: Case, flow: MoneyFlow) -> tuple[Money
     transfers = await _account_transfers(
         services, case.run_id, await _city_run(services, case.run_id), flow.account_id
     )
-    facts = AccountFacts(
-        account_id=flow.account_id,
+    facts = account_facts(account, transfers, flow.received, flow.arrived_at)
+    return flow, await judge_account(services, case, flow, facts)
+
+
+def account_facts(
+    account: dict, transfers: list[dict], received: int, arrived_at: datetime
+) -> AccountFacts:
+    return AccountFacts(
+        account_id=account["account_id"],
         account_type=account.get("type") or "",
         view=account.get("view") or "FULL",
         monthly=account.get("monthly") or [],
         transfers=transfers,
-        stolen_received=flow.received,
-        arrived_at=flow.arrived_at,
+        stolen_received=received,
+        arrived_at=arrived_at,
         phone=account.get("phone"),
         sim_changed=account.get("sim_changed"),
         opened=account.get("opened"),
     )
-    return flow, await judge_account(services, case, flow, facts)
 
 
 async def _act_on(
@@ -440,49 +504,48 @@ async def _act_on(
 
     policies = await policies_for(services, case.run_id, flow.bank)
     channels = await channels_for(services, case.run_id, flow.bank)
+    refusals = await refusals_of(services, case.id, "REQUEST_FREEZE", account_id=flow.account_id)
     covered = await _covered_amount(services, case.id, flow.account_id)
-    remaining = max(flow.left - covered, 0)
+    remaining = flow.left - covered
+    if any(refusal.reason == "INSUFFICIENT_BALANCE" for refusal in refusals):
+        remaining = min(remaining, await _unfrozen_balance(services, case, flow.account_id))
     if remaining <= 0:
         return
     already = covered > 0
-    parts = split_amounts(remaining, policies)
-    for part in parts:
-        plan = plan_freeze(
-            amount=part,
-            policies=policies,
-            channels=channels,
-            city_now=city_now,
-            traces=list(flow.traces),
-            account_checked=True,
-            statement_id=case.statement_id,
-            police_report_id=case.police_report_id,
-            approval_id=None,
-            already_requested=already,
-            pending_amount=covered,
-            traced_left=flow.left,
+    for part in split_amounts(remaining, policies):
+        approval = await approval_for(services, case.id, flow.account_id, part)
+        rules = allowed_policies(
+            policies, refusals, part, has_police_report=bool(case.police_report_id)
         )
+        if not approval and needs_approval(policies, refusals, part):
+            plan = GateRefusal("Missing evidence: APPROVAL")
+        else:
+            plan = plan_freeze(
+                amount=part,
+                policies=rules,
+                channels=channels,
+                city_now=city_now,
+                traces=list(flow.traces),
+                account_checked=True,
+                statement_id=case.statement_id,
+                police_report_id=case.police_report_id,
+                approval_id=approval,
+                already_requested=already,
+                pending_amount=covered,
+                traced_left=flow.left,
+            )
         if isinstance(plan, GateRefusal):
-            if "STATEMENT" in plan.reason and not case.statement_id:
-                await _ask(services, case, "HOW_IT_HAPPENED")
-            if "POLICE_REPORT" in plan.reason and not case.asked_police:
+            await ask_for_missing(services, case, flow.account_id, flow.traces, part, plan)
+            if any(refusal.reason == "POLICE_REPORT_REQUIRED" for refusal in refusals):
                 await _ask(services, case, "POLICE_REPORT")
-            if "APPROVAL" in plan.reason:
-                await _escalate(services, case, flow, part)
             await _decide(services, case, flow, judgement, outcome=f"Not frozen: {plan.reason}")
             continue
-        evidence = list(plan.evidence)
-        if any("ACCOUNT_CHECK" in p.required_evidence for p in policies):
-            if flow.account_id not in evidence:
-                evidence.append(flow.account_id)
-        body = {
-            "type": "REQUEST_FREEZE",
-            "account_id": flow.account_id,
-            "amount": plan.amount,
-            "basis": plan.basis,
-            "evidence": evidence,
-        }
-        if plan.channel:
-            body["channel"] = plan.channel
+        request = _freeze_request(case, flow, plan, policies, refusals, approval)
+        if request is None:
+            reasons = ", ".join(dict.fromkeys(refusal.reason for refusal in refusals))
+            outcome = f"Not frozen: the bank already refused this request ({reasons})"
+            await _decide(services, case, flow, judgement, outcome=outcome)
+            continue
         await _decide(
             services,
             case,
@@ -492,16 +555,82 @@ async def _act_on(
             basis=plan.basis,
             amount=plan.amount,
         )
-        await _send_action(services, case, body, Priority.FREEZE)
+        await _send_action(services, case, request, Priority.FREEZE)
+        if plan.kind == "TEMPORARY" and plan.amount > CONFIRM_WITHOUT_REPORT:
+            await _ask(services, case, "POLICE_REPORT")  # It often comes late.
         already = True
+
+
+def _freeze_request(
+    case: Case,
+    flow: MoneyFlow,
+    plan: FreezePlan,
+    policies: list[RulePolicyRow],
+    refusals: list[Refusal],
+    approval: str | None,
+) -> dict | None:
+    """The request to send, or None when the bank already refused all we could ask."""
+    evidence = list(plan.evidence)
+    if any("ACCOUNT_CHECK" in p.required_evidence for p in policies):
+        evidence.append(flow.account_id)
+    request = {
+        "type": "REQUEST_FREEZE",
+        "account_id": flow.account_id,
+        "amount": plan.amount,
+        "basis": plan.basis,
+        "evidence": list(dict.fromkeys(evidence)),
+    }
+    if plan.channel:
+        request["channel"] = plan.channel
+    held = [flow.account_id, case.statement_id, case.police_report_id, approval]
+    return next_request(request, refusals, [item for item in held if item])
+
+
+async def ask_for_missing(
+    services: Services,
+    case: Case,
+    account_id: str,
+    traces: list[str],
+    amount: int,
+    refusal: GateRefusal,
+) -> None:
+    """Ask for the evidence that a bank's rule still needs."""
+    if "STATEMENT" in refusal.reason and not case.statement_id:
+        await _ask(services, case, "HOW_IT_HAPPENED")
+    if "POLICE_REPORT" in refusal.reason:
+        await _ask(services, case, "POLICE_REPORT")
+    if "APPROVAL" in refusal.reason and await may_escalate(services, case.id, account_id, amount):
+        await _escalate(services, case, account_id, traces, amount)
+        # Money that leaves meanwhile can bring the amount below the limit.
+        await _watch(services, case, account_id)
+
+
+async def _unfrozen_balance(services: Services, case: Case, account_id: str) -> int:
+    """What is left to freeze, from the account as we last saw it."""
+    async with services.sessions() as session:
+        seen = await session.get_one(SeenAccount, (case.run_id, account_id))
+    balance = seen.record.get("balance")
+    if balance is None:
+        return sys.maxsize
+    return balance - sum(freeze["amount"] for freeze in active_freezes(seen.record))
+
+
+def active_freezes(account: dict) -> list[dict]:
+    freezes = account.get("freezes") or account.get("own_freezes") or []
+    return [f for f in freezes if f.get("status") not in {"LAPSED", "RELEASED"}]
+
+
+async def _known_transfer(services: Services, case: Case) -> SeenTransfer | None:
+    """The bank's record of the theft. A caller's claimed id may not exist."""
+    if not case.transfer_ref:
+        return None
+    async with services.sessions() as session:
+        return await session.get(SeenTransfer, (case.run_id, case.transfer_ref))
 
 
 async def _refresh_trail(services: Services, case: Case) -> None:
     """Look again, because stolen money can leave while a freeze is on its way."""
-    if not case.transfer_ref:
-        return
-    async with services.sessions() as session:
-        seen = await session.get(SeenTransfer, (case.run_id, case.transfer_ref))
+    seen = await _known_transfer(services, case)
     if seen is None:
         return
     transfer = {
@@ -534,29 +663,26 @@ async def _refresh_trail(services: Services, case: Case) -> None:
 
 
 async def _follow(services: Services, case: Case, transfer: dict) -> dict:
+    """Trace the money, looking up only the accounts that stolen money reached."""
     city_run = await _city_run(services, case.run_id)
     outgoing: dict[str, list[dict]] = {}
-    frontier = [transfer["to_account"]]
-    seen = set()
-    while frontier:
-        account = frontier.pop(0)
-        if account in seen or account in {"CASH", "UNKNOWN"}:
-            continue
-        seen.add(account)
-        rows = await _account_transfers(services, case.run_id, city_run, account)
-        outgoing[account] = sorted(rows, key=lambda t: t["at"])
-        for row in rows:
-            other = row.get("other")
-            if row["dir"] == "OUT" and other and other not in seen:
-                frontier.append(other)
-    return trace(
-        transfer["to_account"],
-        transfer["to_bank"],
-        transfer["amount"],
-        datetime.fromisoformat(transfer["at"]),
-        transfer["ref"],
-        outgoing,
-    )
+    while True:
+        holdings = trace(
+            transfer["to_account"],
+            transfer["to_bank"],
+            transfer["amount"],
+            datetime.fromisoformat(transfer["at"]),
+            transfer["ref"],
+            outgoing,
+        )
+        unread = [account for account in holdings if account not in outgoing]
+        if not unread:
+            return holdings
+        found = await asyncio.gather(
+            *(_account_transfers(services, case.run_id, city_run, account) for account in unread)
+        )
+        for account, rows in zip(unread, found, strict=True):
+            outgoing[account] = sorted(rows, key=lambda t: t["at"])
 
 
 async def _open_case(services, event, payload, understanding, transfer) -> Case:
@@ -600,7 +726,7 @@ async def _open_case(services, event, payload, understanding, transfer) -> Case:
                 customer_accounts=payload["customer"]["accounts"],
                 language=reply_language(payload["text"], understanding.language),
                 summary=understanding.summary,
-                transfer_ref=transfer["ref"] if transfer else payload.get("transfer_ref"),
+                transfer_ref=transfer["ref"] if transfer else None,
                 opened_at=event.at,
             )
             session.add(case)
@@ -675,16 +801,9 @@ async def _ask(services: Services, case: Case, info: str) -> None:
 
 
 async def _watch(services: Services, case: Case, account_id: str) -> None:
-    async with services.sessions() as session:
-        existing = await session.scalar(
-            select(Action).where(
-                Action.case_id == case.id,
-                Action.type == "WATCH_ACCOUNT",
-                Action.status.in_(["SENT", "DONE", "PENDING"]),
-            )
-        )
-        if existing and existing.body.get("account_id") == account_id:
-            return
+    watches = await actions_of(services, case.id, "WATCH_ACCOUNT", account_id=account_id)
+    if any(watch.status in {"SENT", "DONE", "PENDING"} for watch in watches):
+        return
     await _send_action(
         services,
         case,
@@ -693,15 +812,17 @@ async def _watch(services: Services, case: Case, account_id: str) -> None:
     )
 
 
-async def _escalate(services: Services, case: Case, flow: MoneyFlow, amount: int) -> None:
+async def _escalate(
+    services: Services, case: Case, account_id: str, traces: list[str], amount: int
+) -> None:
     await _send_action(
         services,
         case,
         {
             "type": "ESCALATE",
-            "account_id": flow.account_id,
+            "account_id": account_id,
             "amount": amount,
-            "evidence": list(flow.traces),
+            "evidence": list(traces),
         },
         Priority.FREEZE,
     )
@@ -753,49 +874,44 @@ async def _close(
     flows: list[MoneyFlow],
     at: datetime,
     *,
-    notify_city: bool = True,
+    outcome: str | None = None,
+    note: str = "",
 ) -> None:
+    """`outcome` is calculated from the freezes, unless it was already decided elsewhere."""
     permanent = sum(f.amount for f in freezes if f.kind == "PERMANENT" and f.status == "ACTIVE")
+    if case.closed_at:
+        await _close_again(services, case, permanent)
+        return
     stolen = case.amount_stolen
-    if case.kind == "RELEASE_REQUEST":
-        released = any(f.status == "RELEASED" for f in freezes)
-        outcome = "RELEASED" if released else "RELEASE_REFUSED"
-    elif stolen and permanent >= stolen:
-        outcome = "RECOVERED"
-    elif permanent:
-        outcome = "PARTIAL"
-    elif stolen:
-        outcome = "LOST"
-    else:
-        outcome = "REJECTED"
+    if outcome is None:
+        innocent = await _receiver_is_innocent(services, case, flows)
+        outcome = _theft_outcome(stolen, permanent, innocent)
     language = case.language if case.language in set(Language) else Language.ENGLISH
     owner = bool(case.customer_accounts)
+    if outcome in CALLER_NOTES:
+        caller_facts = [CALLER_NOTES[outcome]]
+        bank_facts = [note, case.summary]
+    else:
+        caller_facts = [f"Outcome: {outcome}", f"Frozen: {permanent} Tk"]
+        bank_facts = [
+            f"Stolen {stolen} Tk.",
+            f"Permanently frozen {permanent} Tk.",
+            note,
+            case.summary,
+        ]
+    closing = ClosingInput(
+        language=language,
+        outcome=outcome,
+        caller_facts=caller_facts,
+        bank_facts=[fact for fact in bank_facts if fact],
+        next_steps=NEXT_STEPS.get(outcome, []),
+    )
     try:
-        texts = (
-            await services.llm.write_closing(
-                ClosingInput(
-                    language=language,
-                    outcome=outcome,
-                    caller_facts=[f"Outcome: {outcome}", f"Frozen: {permanent} Tk"],
-                    bank_facts=[
-                        f"Stolen {stolen} Tk.",
-                        f"Permanently frozen {permanent} Tk.",
-                        case.summary,
-                    ],
-                )
-            )
-        ).output
+        texts = (await services.llm.write_closing(closing)).output
     except LLMUnavailableError:
-        texts = (
-            await FallbackLLMService().write_closing(
-                ClosingInput(
-                    language=Language.ENGLISH,
-                    outcome=outcome,
-                    caller_facts=[outcome],
-                    bank_facts=[f"Stolen {stolen} Tk, frozen {permanent} Tk."],
-                )
-            )
-        ).output
+        # The stand-in can't translate next steps. Its own text sends the caller to the bank.
+        closing = closing.model_copy(update={"next_steps": []})
+        texts = (await FallbackLLMService().write_closing(closing)).output
     evidence = [case.transfer_ref] if case.transfer_ref else []
     evidence.extend(f.city_freeze_id for f in freezes)
     caller_message = safe_reply(
@@ -804,24 +920,14 @@ async def _close(
         customer_accounts=list(case.customer_accounts or []),
         owner=owner,
     )
-    if notify_city:
-        city_run = await _city_run(services, case.run_id)
-        try:
-            await services.city.close_case(
-                city_run,
-                case.city_case_id,
-                {
-                    "outcome": outcome,
-                    "message_to_caller": caller_message,
-                    "report_to_bank": texts.report_to_bank,
-                    "evidence": evidence,
-                },
-            )
-        except CityError as error:
-            if error.code not in {"RUN_FINISHED", "CASE_CLOSED"}:
-                logger.warning("Could not close %s: %s", case.city_case_id, error)
-                return
-            logger.warning("City would not close %s: %s", case.city_case_id, error)
+    body = {
+        "outcome": outcome,
+        "message_to_caller": caller_message,
+        "report_to_bank": texts.report_to_bank,
+        "evidence": evidence,
+    }
+    if not await _close_in_city(services, case, body, at):
+        return
     async with services.sessions.begin() as session:
         stored = await session.get_one(Case, case.id)
         stored.state = "CLOSED"
@@ -830,6 +936,56 @@ async def _close(
         stored.amount_frozen = permanent
         stored.message_to_caller = caller_message
         stored.report_to_bank = texts.report_to_bank
+
+
+async def _close_in_city(services: Services, case: Case, body: dict, at: datetime) -> bool:
+    """False if the city refused and we should try again. After the run ends it takes nothing."""
+    async with services.sessions() as session:
+        run = await session.get_one(Run, case.run_id)
+    if run.ends_at and at >= run.ends_at:
+        return True
+    try:
+        await services.city.close_case(run.city_run_id, case.city_case_id, body)
+    except CityError as error:
+        logger.warning("City would not close %s: %s", case.city_case_id, error)
+        return error.code in {"RUN_FINISHED", "CASE_CLOSED"}
+    return True
+
+
+def _theft_outcome(stolen: int, permanent: int, receiver_is_innocent: bool) -> str:
+    if not stolen:
+        return "REJECTED"
+    if permanent >= stolen:
+        return "RECOVERED"
+    if permanent:
+        return "PARTIAL"
+    return "REJECTED" if receiver_is_innocent else "LOST"
+
+
+async def _receiver_is_innocent(services: Services, case: Case, flows: list[MoneyFlow]) -> bool:
+    """Did the caller pay an honest account that still holds the money? Then it was no theft.
+
+    An honest account further along the trail doesn't count: a thief may have paid it.
+    """
+    receiver = next((flow for flow in flows if case.transfer_ref in flow.traces), None)
+    if receiver is None or receiver.left <= 0:
+        return False
+    async with services.sessions() as session:
+        verdict = await session.scalar(
+            select(Decision.verdict)
+            .where(Decision.case_id == case.id, Decision.account_id == receiver.account_id)
+            .order_by(Decision.at.desc())
+            .limit(1)
+        )
+    return verdict == Verdict.INNOCENT
+
+
+async def _close_again(services: Services, case: Case, permanent: int) -> None:
+    """After a rule change. The caller has their answer already, and the city takes only one."""
+    async with services.sessions.begin() as session:
+        stored = await session.get_one(Case, case.id)
+        stored.state = "CLOSED"
+        stored.amount_frozen = permanent
 
 
 async def _decide(
@@ -944,57 +1100,41 @@ async def _city_run(services, run_id) -> str:
 
 async def _covered_amount(services, case_id, account_id) -> int:
     """Money already frozen, or in a freeze request that may still succeed."""
+    requests = await actions_of(services, case_id, "REQUEST_FREEZE", account_id=account_id)
     async with services.sessions() as session:
-        rows = (
+        lapsed = set(
             await session.scalars(
-                select(Action).where(Action.case_id == case_id, Action.type == "REQUEST_FREEZE")
+                select(Freeze.city_freeze_id).where(
+                    Freeze.case_id == case_id, Freeze.status == "LAPSED"
+                )
             )
-        ).all()
-    total = 0
-    for row in rows:
-        if row.body.get("account_id") != account_id:
-            continue
-        if row.status in {"SENT", "UNKNOWN", "PENDING"}:
-            total += int(row.body.get("amount") or 0)
-        elif row.status == "DONE" and (row.result or {}).get("status") == "ACCEPTED":
-            total += int(row.body.get("amount") or 0)
-    return total
+        )
+    accepted = {  # By freeze, because a renewal is a second request for the same one.
+        request.result["freeze_id"]: request.body["amount"]
+        for request in requests
+        if answer_status(request) == "ACCEPTED" and request.result["freeze_id"] not in lapsed
+    }
+    return sum(accepted.values()) + sum(r.body["amount"] for r in requests if is_open(r))
 
 
 async def _confirm_ready_freezes(services, case, freezes, city_now) -> None:
-    async with services.sessions() as session:
-        case = await session.get_one(Case, case.id)
     for freeze in freezes:
-        if freeze.status == "UNDER_REVIEW":
-            await _confirm_under_review(services, case, freeze)
-            continue
         if freeze.kind != "TEMPORARY" or freeze.status != "ACTIVE":
             continue
-        if await _confirm_already_sent(services, case.id, freeze.city_freeze_id):
-            continue
-        policies = await policies_for(
-            services, case.run_id, freeze.bank or _bank_of(freeze.account_id) or case.caller_bank
+        confirmations = await actions_of(
+            services, case.id, "CONFIRM_FREEZE", freeze_id=freeze.city_freeze_id
         )
+        if any(action.status in {"SENT", "DONE", "PENDING"} for action in confirmations):
+            continue
+        policies = await policies_for(services, case.run_id, freeze.bank)
         confirm = next((p for p in policies if p.action == "CONFIRM"), None)
         evidence = list(freeze.evidence)
         if case.police_report_id and case.police_report_id not in evidence:
             evidence.append(case.police_report_id)
-        if freeze.amount > 25000 and not case.police_report_id:
-            if not case.asked_police:
-                await _ask(services, case, "POLICE_REPORT")
-            if freeze.expires_at and city_now >= freeze.expires_at - timedelta(minutes=10):
-                await _send_action(
-                    services,
-                    case,
-                    {
-                        "type": "REQUEST_FREEZE",
-                        "account_id": freeze.account_id,
-                        "amount": freeze.amount,
-                        "basis": freeze.basis,
-                        "evidence": evidence,
-                    },
-                    Priority.FREEZE,
-                )
+        if freeze.amount > CONFIRM_WITHOUT_REPORT and not case.police_report_id:
+            await _ask(services, case, "POLICE_REPORT")
+            if freeze.expires_at and city_now >= freeze.expires_at - RENEW_BEFORE:
+                await _renew(services, case, freeze)
             continue
         await _send_action(
             services,
@@ -1009,99 +1149,21 @@ async def _confirm_ready_freezes(services, case, freezes, city_now) -> None:
         )
 
 
-async def _confirm_under_review(services, case: Case, freeze: Freeze) -> None:
-    """A rule change put this freeze under review. Confirm it under the rule now in force."""
-    bank = freeze.bank or _bank_of(freeze.account_id) or case.caller_bank
-    policies = await policies_for(services, case.run_id, bank)
-    traces = [item for item in freeze.evidence if str(item).startswith("TX-")]
-    plan = plan_confirm(
-        amount=freeze.amount,
-        policies=policies,
-        traces=traces,
-        account_id=freeze.account_id,
-        account_checked=True,
-        statement_id=case.statement_id,
-        police_report_id=case.police_report_id,
-        approval_id=None,
-    )
-    if isinstance(plan, GateRefusal):
-        if "STATEMENT" in plan.reason and not case.statement_id:
-            await _ask(services, case, "HOW_IT_HAPPENED")
-        if "POLICE_REPORT" in plan.reason and not case.asked_police:
-            await _ask(services, case, "POLICE_REPORT")
-        logger.warning(
-            "Could not confirm freeze %s under the new rule: %s",
-            freeze.city_freeze_id,
-            plan.reason,
-        )
+async def _renew(services: Services, case: Case, freeze: Freeze) -> None:
+    """The same request again extends a temporary freeze."""
+    request = {
+        "type": "REQUEST_FREEZE",
+        "account_id": freeze.account_id,
+        "amount": freeze.amount,
+        "basis": freeze.basis,
+        "evidence": list(freeze.evidence),
+    }
+    earlier = await actions_of(services, case.id, "REQUEST_FREEZE", account_id=freeze.account_id)
+    if any(is_open(action) for action in earlier):
         return
-    if await _confirm_already_sent(services, case.id, freeze.city_freeze_id, basis=plan.basis):
-        return
-    await _send_action(
-        services,
-        case,
-        {
-            "type": "CONFIRM_FREEZE",
-            "freeze_id": freeze.city_freeze_id,
-            "basis": plan.basis,
-            "evidence": plan.evidence,
-        },
-        Priority.FREEZE,
-    )
-
-
-async def _confirm_already_sent(
-    services, case_id, freeze_id: str, *, basis: str | None = None
-) -> bool:
-    async with services.sessions() as session:
-        rows = (
-            await session.scalars(
-                select(Action).where(
-                    Action.case_id == case_id,
-                    Action.type == "CONFIRM_FREEZE",
-                    Action.status.in_(["SENT", "DONE", "PENDING", "UNKNOWN"]),
-                )
-            )
-        ).all()
-    for row in rows:
-        if row.body.get("freeze_id") != freeze_id:
-            continue
-        if basis and row.body.get("basis") != basis:
-            continue
-        if row.status == "DONE" and (row.result or {}).get("status") != "ACCEPTED":
-            continue
-        return True
-    return False
-
-
-def _bank_of(account_id: str | None) -> str:
-    if not account_id:
-        return ""
-    return {"BC": "BCB", "DW": "DOEL", "NB": "NEON", "OH": "OHB", "SK": "SKY"}.get(
-        account_id[:2], ""
-    )
-
-
-async def handle_rule_change(services: Services, event) -> None:
-    from app.rules.load import load_run_documents
-
-    run_city = await _city_run(services, event.run_id)
-    await load_run_documents(services, event.run_id, run_city)
-    for freeze_id in event.payload.get("freezes_under_review") or []:
-        async with services.sessions.begin() as session:
-            freeze = await session.scalar(
-                select(Freeze).where(
-                    Freeze.run_id == event.run_id, Freeze.city_freeze_id == freeze_id
-                )
-            )
-            if freeze is None:
-                continue
-            freeze.status = "UNDER_REVIEW"
-            case = await session.get_one(Case, freeze.case_id)
-            if case.state == "CLOSED":
-                case.state = "MONITORING"
-            case_id = case.id
-        await _continue(services, case_id, event.at)
+    refusals = await refusals_of(services, case.id, "REQUEST_FREEZE", account_id=freeze.account_id)
+    if next_request(request, refusals, []) == request:
+        await _send_action(services, case, request, Priority.FREEZE)
 
 
 async def _has_open_freeze_work(services, case_id) -> bool:

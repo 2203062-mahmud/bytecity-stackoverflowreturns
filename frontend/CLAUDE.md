@@ -3,23 +3,26 @@
 The look is a bank's case file under a setting sun: calm, dense and ruled with thin lines. Keep new screens consistent with this.
 
 ## Layout
+- The sidebar holds the city clock, the links and the account. It folds to icons, and is a top and a bottom bar on phones (`SideBar`, `PhoneBars`). New links go in `src/lib/panelLinks.ts`.
 - Pages are full screen. Nothing sits in a centred column: panes reach both edges and are split by 1px lines. Text inside a pane keeps `--gutter` from the edge.
-- Every page starts with a tinted band (`PageBand`) that leads with one fact in `--size-hero`, never with a row of equal cards.
-- Lists use the `.sheet` table. The whole row opens its item (`.row-link`). Below 720px each row becomes a small block, and no data is dropped.
-- No shadows or boxes on page content. Only menus, dialogs and messages float.
+- Overview is the exception: a board of cards (`AppCard`, 12px corners, 1px border, no shadow) under a sunset banner. Each card shows its subject in its own way, never as a row of equal number boxes.
+- Every other page starts with a tinted band (`PageBand`) that leads with one fact in `--size-hero`, never with a row of equal cards.
+- Lists use the `.sheet` table. The whole row opens its item (`.row-link`). Below 900px each row becomes a small block, and no data is dropped.
+- Pages adapt with `@container page`, because the sidebar changes how much room they have. Use `@media` only for phones.
+- Elsewhere, no boxes on page content, and no shadows anywhere on it. Only menus, dialogs and messages float.
 
 ## Colour
 - Components use tokens from `src/styles/tokens.css`, never a colour of their own. The palette is theme C in `../color-themes.md`; do not add hues.
 - Teal (`--primary`) is for actions, links and the current page. Orange (`--accent`) is only for time that is running out, and for the sun.
 - A status is an icon plus words (`StatusText`), never colour alone. Work in progress has a blue dot, because blue words look like links.
 - Muted text on any ground needs 4.5:1, control edges 3:1. Check both themes.
-- The top bar and messages are dark in both themes through `color-scheme: dark`.
+- The sidebar follows the theme like the pages do. Only the short messages (`ToastHost`) are dark in both, through `color-scheme: dark`.
 
 ## The money line
 Stolen money is always one bar in this order: frozen (solid), not frozen (striped), at honest shops (grey), cashed out (empty outline). Use `MoneyBar` or `MoneyLine`, and always write the amounts next to it.
 
 ## Type and shape
-- IBM Plex Sans with Noto Sans Bengali, weights 400 and 600, sizes from the tokens. Numbers that line up use tabular figures.
+- IBM Plex Sans with Noto Sans Bengali, weights 400 and 600, sizes from the tokens. Normal text is 16px, and nothing is smaller than 13px. Numbers that line up use tabular figures.
 - Controls have 4px corners, floating things 6px. Lucide icons come from `src/assets/icons.ts` through `AppIcon`.
 - Motion is 150ms and stops for people who prefer reduced motion.
 

@@ -2,18 +2,18 @@
 import type { MoneyPart } from './moneyLine'
 import type { MoneyMap, MoneyNode } from './types'
 
-export const CARD = { width: 168, height: 100 }
+export const CARD = { width: 176, height: 120 }
 /** Each account starts with a bar, and the arrows join those bars into one line. */
 export const BAR = 8
-const COLUMN_GAP = { min: 88, max: 420 }
+const COLUMN_GAP = { min: 72, max: 420 }
 const ROW_GAP = 20
 /** Room kept free between cards for an arrow that passes a column without stopping there. */
 const LANE_HEIGHT = 28
 /** Room under the cards for arrows that go back to an earlier account. */
 const RETURN_HEIGHT = 72
 export const ARROW_HEAD = 10
-const LABEL_RISE = 16
-const LABEL_HEIGHT = 20
+const LABEL_RISE = 18
+const LABEL_HEIGHT = 24
 
 export interface PlacedNode extends MoneyNode {
   x: number

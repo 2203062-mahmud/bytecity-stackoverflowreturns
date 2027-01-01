@@ -21,6 +21,13 @@ export function partsOfTotals(totals: MoneyMap['totals']): MoneyPart[] {
   return parts.filter((part) => part.amount > 0)
 }
 
+/** For lists, which know only how much is frozen. The rest of the line stays neutral. */
+export const frozenShare = ({ amount_stolen, amount_frozen }: { amount_stolen: number; amount_frozen: number }): MoneyPart[] =>
+  ([
+    { fate: 'frozen', text: 'Frozen', amount: amount_frozen },
+    { fate: 'moved', text: 'Not frozen', amount: amount_stolen - amount_frozen },
+  ] satisfies MoneyPart[]).filter((part) => part.amount > 0)
+
 /** Whole percentages that always add up to 100: the parts that rounding cut the most get the rest. */
 export function sharesOf(amounts: number[]): number[] {
   const total = amounts.reduce((sum, amount) => sum + amount, 0)

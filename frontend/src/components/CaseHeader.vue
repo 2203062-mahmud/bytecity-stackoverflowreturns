@@ -73,7 +73,7 @@ h1 { font-size: var(--size-title); letter-spacing: 0; }
 .deadline.soon > .left { color: var(--accent); }
 .deadline.bad > .left { color: var(--critical); }
 
-@media (max-width: 899px) {
+@container page (max-width: 899px) {
   .money { grid-template-columns: 1fr; }
   .line { grid-row: 2; }
   .deadline { max-width: none; padding-left: var(--space-16); }

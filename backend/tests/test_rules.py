@@ -151,7 +151,7 @@ def test_doel_circular_12_needs_the_caller_statement():
 
 
 def test_confirming_an_under_review_freeze_needs_the_new_rule_evidence():
-    from app.rules.gate import plan_confirm
+    from app.rules.gate import plan_confirmation
 
     policy = RulePolicyRow(
         run_id=None,
@@ -165,23 +165,21 @@ def test_confirming_an_under_review_freeze_needs_the_new_rule_evidence():
         may_split=True,
         kind="PERMANENT",
     )
-    missing = plan_confirm(
+    missing = plan_confirmation(
         amount=30000,
+        kind="PERMANENT",
         policies=[policy],
         traces=["TX-1"],
-        account_id="DW-6207",
-        account_checked=True,
         statement_id=None,
         police_report_id=None,
         approval_id=None,
     )
     assert missing.reason.startswith("Missing evidence")
-    plan = plan_confirm(
+    plan = plan_confirmation(
         amount=30000,
+        kind="PERMANENT",
         policies=[policy],
         traces=["TX-1"],
-        account_id="DW-6207",
-        account_checked=True,
         statement_id="ST-2",
         police_report_id=None,
         approval_id=None,

@@ -18,7 +18,7 @@ const { toasts, dismiss } = useToast()
 
 <style scoped>
 .toasts { position: fixed; z-index: 40; right: var(--gutter); bottom: var(--space-24); display: grid; gap: var(--space-8); width: min(26rem, calc(100vw - 2 * var(--gutter))); }
-/* Dark in both themes, like the top bar, so it stands out from the page */
+/* Dark in both themes, so it stands out from the page */
 p { color-scheme: dark; display: flex; align-items: center; gap: var(--space-12); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16); background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-float); }
 span { flex: 1; overflow-wrap: anywhere; }
 p > .icon { color: var(--success); }

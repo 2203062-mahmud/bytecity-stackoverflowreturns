@@ -1,7 +1,7 @@
 /* How plain HTML looks. Components add only what is special about them. */
 * { box-sizing: border-box; min-width: 0; }
-html { scroll-padding-top: calc(var(--bar-height) + 3rem); }
-body { margin: 0; background: var(--page); color: var(--text); font: var(--size-data) / 1.45 var(--font); -webkit-text-size-adjust: 100%; }
+html { scroll-padding-top: 3rem; }
+body { margin: 0; background: var(--page); color: var(--text); font: var(--size-data) / 1.5 var(--font); -webkit-text-size-adjust: 100%; }
 h1, h2, h3, p, ul, ol, dl, dd, figure, blockquote, fieldset { margin: 0; }
 ul, ol, fieldset { padding: 0; }
 ul, ol { list-style: none; }
@@ -76,7 +76,7 @@ th { color: var(--muted); font-size: var(--size-small); font-weight: 400; white-
 .sheet th, .sheet td { padding: var(--space-12) var(--space-16); }
 .sheet :is(th, td):first-child { padding-left: var(--gutter); }
 .sheet :is(th, td):last-child { padding-right: var(--gutter); }
-.sheet thead th { position: sticky; z-index: 2; top: var(--bar-height); padding-block: var(--space-8); background: var(--page); border: 0; box-shadow: inset 0 -1px var(--border); }
+.sheet thead th { position: sticky; z-index: 2; top: 0; padding-block: var(--space-8); background: var(--page); border: 0; box-shadow: inset 0 -1px var(--border); }
 .sheet tbody tr { position: relative; transition: background-color var(--motion); }
 .sheet tbody tr:hover { background: var(--inset); }
 /* The link of a row covers all of it. Anything else to click in the row sits above that. */
@@ -86,7 +86,7 @@ th { color: var(--muted); font-size: var(--size-small); font-weight: 400; white-
 .row-link:focus-visible::after { outline: 2px solid var(--primary); outline-offset: -2px; }
 tr:hover .row-link { color: var(--primary); }
 .above { position: relative; z-index: 1; }
-@media (max-width: 719px) {
+@container page (max-width: 899px) {
   .sheet, .sheet tbody { display: block; }
   .sheet thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .sheet tbody tr { display: grid; gap: var(--space-4) var(--space-16); padding: var(--space-16) var(--gutter); border-bottom: 1px solid var(--border); }

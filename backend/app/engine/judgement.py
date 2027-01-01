@@ -12,6 +12,7 @@ from app.db.models import Action, Case, MoneyFlow
 from app.engine.handlers import Services
 from app.investigate.review_input import build_review_input
 from app.investigate.signals import (
+    BUSY_BY_NATURE,
     AccountFacts,
     innocent_explanation,
     signals_for,
@@ -26,10 +27,6 @@ from app.llm.contract import (
     Verdict,
 )
 from app.llm.fallback import FallbackLLMService
-
-# Many strangers and money that quickly moves on are ordinary for these, so code alone never
-# calls them involved.
-BUSY_BY_NATURE = {"AGENT", "BUSINESS", "MERCHANT"}
 
 
 @dataclass(frozen=True)

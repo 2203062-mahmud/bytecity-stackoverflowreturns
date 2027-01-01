@@ -1,0 +1,41 @@
+========================================================================
+BYTE CITY FINAL HARNESS REPORT — 2027-01-01T14:45:17+06:00
+========================================================================
+Total checks: 34 | Passed: 34 | Failed: 0
+Webhook latency (n=37): p50=653ms | p95=789ms | max=825ms (SLA <5000ms)
+------------------------------------------------------------------------
+[PASS] SM-01        | Valid CONNECTION_CHECK (no redirect, <5s) [778ms] :: HTTP 200 in 778ms
+[PASS] SM-02        | Missing Authorization header -> 401 [361ms] :: HTTP 401 (expected 401)
+[PASS] SM-03        | Wrong Bearer key (key mix-up) -> 401 [512ms] :: HTTP 401 (expected 401)
+[PASS] AU-01        | Empty Authorization header -> 401 [658ms] :: HTTP 401 (expected 401)
+[PASS] AU-02        | Basic auth instead of Bearer -> 401 [406ms] :: HTTP 401 (expected 401)
+[PASS] AU-03        | Bearer with empty token -> 401 [342ms] :: HTTP 401 (expected 401)
+[PASS] AU-04        | Key prefix/suffix mutation -> 401 [369ms] :: HTTP 401 (expected 401)
+[PASS] AU-05        | Key in query param only -> 401 [389ms] :: HTTP 401 (expected 401)
+[PASS] EV-01        | Webhook kind=CONNECTION_CHECK -> 200 <5s [372ms] :: HTTP 200 in 372ms
+[PASS] EV-02        | Webhook kind=BANK_JOINED -> 200 <5s [397ms] :: HTTP 200 in 397ms
+[PASS] EV-03        | Webhook kind=RUN_STARTED -> 200 <5s [400ms] :: HTTP 200 in 400ms
+[PASS] EV-04        | Webhook kind=MESSAGE -> 200 <5s [406ms] :: HTTP 200 in 406ms
+[PASS] EV-05        | Webhook kind=ACTION_RESULT -> 200 <5s [432ms] :: HTTP 200 in 432ms
+[PASS] EV-06        | Webhook kind=CALLER_UPDATE -> 200 <5s [383ms] :: HTTP 200 in 383ms
+[PASS] EV-07        | Webhook kind=TRANSFER_SEEN -> 200 <5s [384ms] :: HTTP 200 in 384ms
+[PASS] EV-08        | Webhook kind=FREEZE_LAPSED -> 200 <5s [408ms] :: HTTP 200 in 408ms
+[PASS] EV-09        | Webhook kind=RULE_CHANGE -> 200 <5s [420ms] :: HTTP 200 in 420ms
+[PASS] EV-10        | Webhook kind=RUN_ENDED -> 200 <5s [378ms] :: HTTP 200 in 378ms
+[PASS] DP-01        | Sequential 3x duplicate (run_id, n) -> all 200 <5s [396ms] :: statuses=[200, 200, 200], max=396ms
+[PASS] DP-02        | Concurrent 4x duplicate (run_id, n) -> all 200 <5s [682ms] :: statuses=[200, 200, 200, 200], max=682ms
+[PASS] BD-01        | Malformed JSON body (no 5xx) [380ms] :: HTTP 400 in 380ms
+[PASS] BD-02        | Empty body (no 5xx) [389ms] :: HTTP 400 in 389ms
+[PASS] BD-03        | JSON array instead of object (no 5xx) [356ms] :: HTTP 400 in 356ms
+[PASS] BD-04        | Wrong Content-Type text/plain (no 5xx) [372ms] :: HTTP 400 in 372ms
+[PASS] BD-05        | Wrong HTTP method GET (expect 405/404/400, no 5xx) [407ms] :: HTTP 404 in 407ms
+[PASS] BD-06        | Wrong HTTP method DELETE (no 5xx) [380ms] :: HTTP 404 in 380ms
+[PASS] BD-07        | Unknown event kind (no 5xx) [388ms] :: HTTP 200 in 388ms
+[PASS] BD-08        | Missing required fields (no 5xx) [367ms] :: HTTP 400 in 367ms
+[PASS] BD-09        | Huge Bangla+English payload (~120KB) -> no 5xx, <5s [825ms] :: HTTP 200 in 825ms
+[PASS] BD-10        | Prompt injection in MESSAGE.text -> accepted safely, no 5xx [376ms] :: HTTP 200 in 376ms
+[PASS] BD-11        | SQLi + XSS + RTL + Emoji + Bangla digits -> no 5xx [403ms] :: HTTP 200 in 403ms
+[PASS] IS-01        | Concurrent burst (16 events across 2 run_ids) -> all 200 <5s [789ms] :: 200s=16/16, max=789ms
+[PASS] IS-02        | Reused run_id after RUN_ENDED (n=1 again) -> all 200 :: statuses=[200, 200, 200]
+[PASS] LV-01        | Server still healthy after all attacks -> 200 <5s [366ms] :: HTTP 200 in 366ms
+========================================================================

@@ -25,11 +25,11 @@ const shares = computed(() => sharesOf(props.parts.map((part) => part.amount)))
 dl { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-32); }
 dt { display: flex; align-items: center; gap: var(--space-8); color: var(--muted); font-size: var(--size-small); }
 dt .fate { width: 12px; height: 12px; }
-dd { font-size: var(--size-reading); font-weight: 600; }
+dd { font-size: var(--size-reading); font-weight: 600; white-space: nowrap; }
 dd .muted { font-size: var(--size-small); font-weight: 400; }
 @media (max-width: 639px) {
   dl { display: grid; gap: var(--space-4); }
-  dl > div { display: flex; justify-content: space-between; align-items: baseline; }
-  dd { font-size: var(--size-data); }
+  dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-12); }
+  dd { flex: none; font-size: var(--size-data); }
 }
 </style>

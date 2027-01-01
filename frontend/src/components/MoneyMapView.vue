@@ -9,7 +9,7 @@ import { drawMoneyMap } from '@/lib/moneyMap'
 import type { MoneyMap } from '@/lib/types'
 
 /** From this width on, a long trail scrolls sideways. Below it, the trail runs from top to bottom instead. */
-const WIDE = 900
+const WIDE = 1100
 
 const props = defineProps<{ map: MoneyMap }>()
 const box = useTemplateRef<HTMLElement>('box')
