@@ -3,6 +3,9 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
+# Money that went here can't be followed or frozen.
+NO_TRAIL = {"CASH", "UNKNOWN"}
+
 
 @dataclass
 class Hop:
@@ -35,6 +38,8 @@ def trace(
     outgoing: dict[str, list[dict]],
 ) -> dict[str, Holding]:
     """`outgoing[account]` is that account's transfers after the money arrived, oldest first."""
+    if start_account in NO_TRAIL:
+        return {}
     holdings: dict[str, Holding] = {
         start_account: Holding(start_account, start_bank, stolen, stolen, arrived_at, [first_trace])
     }
@@ -65,7 +70,7 @@ def trace(
                 bank,
             )
             holding.outgoing.append(hop)
-            if destination in {"CASH", "UNKNOWN"} or bank == "CASH":
+            if destination in NO_TRAIL or bank == "CASH":
                 continue
             reached = holdings.get(destination)
             if reached is None:

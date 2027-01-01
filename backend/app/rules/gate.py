@@ -57,7 +57,7 @@ def plan_freeze(
         return GateRefusal("No freeze rule in force covers this amount")
 
     # Prefer a permanent rule whose evidence we already have.
-    usable.sort(key=lambda p: (p.kind == "TEMPORARY", p.amount_above or 0))
+    usable.sort(key=_preference)
     chosen = None
     missing: list[str] = []
     for policy in usable:
@@ -88,55 +88,38 @@ def plan_freeze(
     )
 
 
-def plan_confirm(
+def plan_confirmation(
     *,
     amount: int,
+    kind: str,
     policies: list[RulePolicyRow],
     traces: list[str],
-    account_id: str,
-    account_checked: bool,
     statement_id: str | None,
     police_report_id: str | None,
     approval_id: str | None,
 ) -> FreezePlan | GateRefusal:
-    """Choose the rule and evidence for confirming a freeze that is under review."""
-    usable = [
-        policy
-        for policy in policies
-        if policy.action in {RuleAction.CONFIRM, RuleAction.FREEZE} and _amount_fits(policy, amount)
-    ]
-    confirm = [policy for policy in usable if policy.action == RuleAction.CONFIRM]
-    usable = confirm or [policy for policy in usable if policy.action == RuleAction.FREEZE]
+    """Which rule now in force can keep a freeze whose own rule was withdrawn?"""
+    confirm = [p for p in policies if p.action == RuleAction.CONFIRM and kind == "TEMPORARY"]
+    rules = confirm or [p for p in policies if p.action == RuleAction.FREEZE]
+    usable = sorted((p for p in rules if _amount_fits(p, amount)), key=_preference)
     if not usable:
-        return GateRefusal("No confirm rule in force covers this amount")
-
-    usable.sort(key=lambda p: (p.kind == "TEMPORARY", p.amount_above or 0))
-    chosen = None
+        return GateRefusal("No rule in force can confirm this freeze")
     missing: list[str] = []
     for policy in usable:
-        gap = _missing(policy, traces, account_checked, statement_id, police_report_id, approval_id)
-        if not gap:
-            chosen = policy
-            break
-        missing = gap
-    if chosen is None:
-        return GateRefusal("Missing evidence: " + ", ".join(missing))
-
-    evidence = _evidence(
-        chosen, traces, statement_id, police_report_id, approval_id, account_checked
-    )
-    if RequiredEvidence.ACCOUNT_CHECK in chosen.required_evidence and account_id not in evidence:
-        evidence.append(account_id)
-    return FreezePlan(
-        basis=chosen.basis,
-        amount=amount,
-        evidence=evidence,
-        channel=None,
-        kind=chosen.kind,
-        duration_minutes=chosen.duration_minutes,
-        needs_approval=False,
-        reason=f"Confirm {amount} Tk under {chosen.basis}",
-    )
+        missing = _missing(policy, traces, True, statement_id, police_report_id, approval_id)
+        if missing:
+            continue
+        return FreezePlan(
+            basis=policy.basis,
+            amount=amount,
+            evidence=_evidence(policy, traces, statement_id, police_report_id, approval_id, True),
+            channel=None,
+            kind="PERMANENT",
+            duration_minutes=None,
+            needs_approval=False,
+            reason=f"Confirm {amount} Tk under {policy.basis}",
+        )
+    return GateRefusal("Missing evidence: " + ", ".join(missing))
 
 
 def split_amounts(amount: int, policies: list[RulePolicyRow]) -> list[int]:
@@ -151,6 +134,12 @@ def split_amounts(amount: int, policies: list[RulePolicyRow]) -> list[int]:
         parts.append(part)
         left -= part
     return parts
+
+
+def _preference(policy: RulePolicyRow) -> tuple[bool, bool, int]:
+    """Permanent before temporary, then a circular before a manual (City Notice 1)."""
+    is_circular = "-C" in policy.document_id
+    return policy.kind == "TEMPORARY", not is_circular, policy.amount_above or 0
 
 
 def _amount_fits(policy: RulePolicyRow, amount: int) -> bool:

@@ -3,12 +3,13 @@
 import asyncio
 import logging
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.db.models import ChannelRuleRow, Document, RulePolicyRow
+from app.db.models import ChannelRuleRow, Document, RulePolicyRow, Run
+from app.engine.clock import city_clock
 from app.engine.handlers import Services
 from app.llm.contract import CompiledDocument, DocumentInput, LLMService, LLMUnavailableError
 from app.rules.extract import extract_rules
@@ -17,23 +18,32 @@ from app.rules.text import pdf_text
 
 logger = logging.getLogger(__name__)
 
+# Used only when a run has no clock yet.
+FIRST_NIGHT = date(2027, 1, 1)
+
 
 async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id: str) -> None:
     documents = await services.city.run_documents(city_run_id)
     library: list[LibraryDocument] = []
+    compiled_before: dict[str, CompiledDocument] = {}
     async with services.sessions.begin() as session:
+        today = _city_date(await session.get_one(Run, run_id))
         for raw in documents:
             text = raw.get("body") or ""
             if not text and raw.get("attachment"):
                 text = pdf_text(await services.city.document_file(raw["id"]))
+            known = await session.get(Document, (run_id, raw["id"]))
+            if known and known.compiled and known.text == text:
+                compiled_before[raw["id"]] = CompiledDocument.model_validate(known.compiled)
             withdrawn = raw.get("withdrawn_at")
+            withdrawn_at = datetime.fromisoformat(withdrawn) if withdrawn else None
             values = {
                 "issuer": raw["issuer"],
                 "title": raw["title"],
                 "issued": date.fromisoformat(raw["issued"]),
                 "effective": date.fromisoformat(raw["effective"]),
                 "replaces": raw.get("replaces"),
-                "withdrawn_at": datetime.fromisoformat(withdrawn) if withdrawn else None,
+                "withdrawn_at": withdrawn_at,
                 "format": "PDF" if raw.get("attachment") else "TEXT",
                 "text": text,
             }
@@ -49,11 +59,12 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
                     raw["title"],
                     date.fromisoformat(raw["effective"]),
                     raw.get("replaces"),
-                    None,
+                    withdrawn_at,
                     text,
                 )
             )
-        compiled_by_id = await _compile_all(services.llm, library)
+        unread = [document for document in library if document.id not in compiled_before]
+        compiled_by_id = compiled_before | await _compile_all(services.llm, unread)
 
         await session.execute(delete(RulePolicyRow).where(RulePolicyRow.run_id == run_id))
         await session.execute(delete(ChannelRuleRow).where(ChannelRuleRow.run_id == run_id))
@@ -65,8 +76,7 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
             if compiled.replaces_sections:
                 replaced[document_id] = set(compiled.replaces_sections)
 
-        on = date(2027, 1, 1)
-        active = {d.id for d in in_force(library, on, replaced)}
+        active = {d.id for d in in_force(library, today, replaced)}
         for document_id, compiled in compiled_by_id.items():
             if document_id not in active:
                 continue
@@ -112,6 +122,12 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
                     )
                 )
     logger.info("Run %s: loaded %d documents", city_run_id, len(documents))
+
+
+def _city_date(run: Run) -> date:
+    """Read after midnight, a document can have come into force since the run began."""
+    clock = city_clock(run)
+    return clock.now(datetime.now(UTC)).date() if clock else FIRST_NIGHT
 
 
 def _may_hold_rules(document: LibraryDocument) -> bool:

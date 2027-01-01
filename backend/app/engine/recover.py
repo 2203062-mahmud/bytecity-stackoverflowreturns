@@ -122,7 +122,9 @@ async def _reconcile_freeze_status(services: Services, run: Run, action: Action)
         return
     status = freeze.get("status")
     done = (action.type == "RELEASE_FREEZE" and status == "RELEASED") or (
-        action.type == "CONFIRM_FREEZE" and freeze.get("kind") == "PERMANENT"
+        action.type == "CONFIRM_FREEZE"
+        and freeze.get("kind") == "PERMANENT"
+        and status != "UNDER_REVIEW"
     )
     if not done:
         case = await _case(services, action.case_id)
@@ -140,6 +142,8 @@ async def _reconcile_freeze_status(services: Services, run: Run, action: Action)
         if row and action.type == "CONFIRM_FREEZE":
             row.kind = "PERMANENT"
             row.status = "ACTIVE"
+            row.basis = action.body["basis"]
+            row.expires_at = None
 
 
 async def _check_late(services: Services, run: Run, action: Action) -> None:
