@@ -1,1 +1,27 @@
-# bytecity-stackoverflowreturns
+# Golden Hour · StackoverflowReturns
+
+An AI service that Byte City's banks share to trace and freeze stolen money before it is cashed out.
+The full brief is in [problemset.md](problemset.md).
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `backend/` | Event API, case workers and AI (not started) |
+| `frontend/` | Admin panel and bank portal (not started) |
+| `docs/` | Architecture notes and diagrams |
+| `data/` | Downloaded bank documents. Local only, not committed |
+
+## Local setup
+
+1. Copy `.env.example` to `.env` and choose a `POSTGRES_PASSWORD`. Use the same password in `DATABASE_URL`.
+2. Start the Test Runner:
+
+   ```
+   docker run -d --rm --name byte-city -p 127.0.0.1:12027:12027 --add-host=host.docker.internal:host-gateway naim145/byte-city-test-runner
+   ```
+
+3. Open http://localhost:12027 and register with the shared team name and team reference.
+   The event API URL is `http://host.docker.internal:8000/events`.
+4. Put the key it shows in `.env` as `CITY_KEY`.
+5. Start Postgres: `docker compose up -d`
