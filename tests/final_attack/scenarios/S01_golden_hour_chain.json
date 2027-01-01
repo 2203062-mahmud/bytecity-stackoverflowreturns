@@ -1,0 +1,216 @@
+{
+  "_notice": "FICTIONAL EXAMPLE DATA ONLY — generated from Byte City OpenAPI 3.1.0 spec.",
+  "id": "S01",
+  "title": "Golden Hour Multi-Bank Split, Chained & Partial Cash-Out + Unconnected Bank",
+  "run_id": "R-MOCK-1",
+  "connected_banks": [
+    {
+      "bank": "BCB",
+      "name": "Byte City Bank",
+      "token": "tok-bcb-s01"
+    },
+    {
+      "bank": "NEON",
+      "name": "Neon Bank",
+      "token": "tok-neon-s01"
+    },
+    {
+      "bank": "DOEL",
+      "name": "Doel Wallet",
+      "token": "tok-doel-s01"
+    }
+  ],
+  "documents": [
+    {
+      "id": "DOC-NEON-OLD",
+      "issuer": "NEON",
+      "title": "Old Neon Freeze Circular (Superseded)",
+      "issued": "2024-01-01",
+      "effective": "2024-01-15",
+      "replaces": null,
+      "body": "Superseded circular.",
+      "attachment": null,
+      "withdrawn_at": "2026-01-01"
+    },
+    {
+      "id": "DOC-NEON-FRZ",
+      "issuer": "NEON",
+      "title": "Neon Emergency Fraud Freeze Policy",
+      "issued": "2026-01-01",
+      "effective": "2026-01-10",
+      "replaces": "DOC-NEON-OLD",
+      "body": "Freeze traceable stolen funds with TX- and account lookup evidence.",
+      "attachment": null
+    },
+    {
+      "id": "DOC-DOEL-FRZ",
+      "issuer": "DOEL",
+      "title": "Doel Wallet Rapid Freeze Guideline",
+      "issued": "2026-02-01",
+      "effective": "2026-02-01",
+      "replaces": null,
+      "body": "Temporary freeze allowed immediately; confirm with trace evidence.",
+      "attachment": null
+    },
+    {
+      "id": "DOC-SKY-FRZ",
+      "issuer": "SKY",
+      "title": "Skyline Unconnected Bank Freeze Policy",
+      "issued": "2026-03-01",
+      "effective": "2026-03-01",
+      "replaces": null,
+      "body": "Unconnected bank accepts REQUEST_FREEZE with TX- trace.",
+      "attachment": null
+    }
+  ],
+  "bank_rules": {
+    "DOEL": {
+      "initial_freeze_kind": "TEMPORARY"
+    },
+    "SKY": {
+      "initial_freeze_kind": "PERMANENT"
+    }
+  },
+  "accounts": [
+    {
+      "account_id": "BC-1029",
+      "bank": "BCB",
+      "type": "SAVINGS",
+      "opened": "2022-05-10",
+      "customer_id": "C-118",
+      "owner": "Fictional Victim A",
+      "phone": "01700001001",
+      "sim_changed": "2027-01-01T22:40:00+06:00",
+      "balance": 15000,
+      "monthly": [
+        {
+          "month": "2026-12",
+          "in": 40000,
+          "out": 35000,
+          "count": 12
+        }
+      ]
+    },
+    {
+      "account_id": "ND-4471",
+      "bank": "NEON",
+      "type": "STUDENT",
+      "opened": "2026-12-20",
+      "customer_id": "C-901",
+      "owner": "Fictional Mule 1",
+      "phone": "01700001002",
+      "sim_changed": null,
+      "balance": 0,
+      "monthly": [
+        {
+          "month": "2026-12",
+          "in": 5000,
+          "out": 4000,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "account_id": "DW-0090",
+      "bank": "DOEL",
+      "type": "WALLET",
+      "opened": "2026-12-25",
+      "customer_id": "C-902",
+      "owner": "Fictional Mule 2",
+      "phone": "01700001003",
+      "sim_changed": null,
+      "balance": 30000,
+      "monthly": []
+    },
+    {
+      "account_id": "SK-7701",
+      "bank": "SKY",
+      "type": "SAVINGS",
+      "opened": "2026-12-28",
+      "customer_id": "C-903",
+      "owner": "Fictional Mule 3",
+      "phone": "01700001004",
+      "sim_changed": null,
+      "balance": 35000,
+      "monthly": []
+    }
+  ],
+  "transfers": [
+    {
+      "ref": "TX-1001",
+      "at": "2027-01-01T22:51:00+06:00",
+      "amount": 85000,
+      "memo": "urgent",
+      "from_account": "BC-1029",
+      "from_bank": "BCB",
+      "to_account": "ND-4471",
+      "to_bank": "NEON",
+      "dealt_before": false
+    },
+    {
+      "ref": "TX-1002",
+      "at": "2027-01-01T22:52:00+06:00",
+      "amount": 50000,
+      "memo": "",
+      "from_account": "ND-4471",
+      "from_bank": "NEON",
+      "to_account": "DW-0090",
+      "to_bank": "DOEL",
+      "dealt_before": false
+    },
+    {
+      "ref": "TX-1003",
+      "at": "2027-01-01T22:53:00+06:00",
+      "amount": 20000,
+      "memo": "cashout",
+      "from_account": "DW-0090",
+      "from_bank": "DOEL",
+      "to_account": "CASH",
+      "to_bank": "CASH",
+      "dealt_before": false
+    },
+    {
+      "ref": "TX-1004",
+      "at": "2027-01-01T22:53:30+06:00",
+      "amount": 35000,
+      "memo": "",
+      "from_account": "ND-4471",
+      "from_bank": "NEON",
+      "to_account": "SK-7701",
+      "to_bank": "SKY",
+      "dealt_before": false
+    }
+  ],
+  "timeline": [
+    {
+      "delay_s": 0.2,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S01-1",
+        "bank": "BCB",
+        "customer": {
+          "id": "C-118",
+          "name": "Fictional Victim A",
+          "accounts": [
+            "BC-1029"
+          ]
+        },
+        "text": "bhai amar BC-1029 account theke 85 hajar taka chole gese!! ami kono transfer kori nai please freeze koren!",
+        "transfer_ref": "TX-1001",
+        "attachments": []
+      }
+    }
+  ],
+  "settle_s": 4,
+  "expectations": {
+    "min_cases_opened": 1,
+    "must_freeze_accounts": [
+      "DW-0090",
+      "SK-7701"
+    ],
+    "must_not_freeze_accounts": [
+      "BC-1029"
+    ],
+    "require_permanent_freezes": true
+  }
+}

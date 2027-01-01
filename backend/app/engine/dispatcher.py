@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 
 from app.city.errors import CityError, OutcomeUnknownError
-from app.db.models import Event, Run, RunStatus
-from app.engine.clock import CityClock
+from app.db.models import Case, Event, Run, RunStatus
+from app.engine.clock import city_clock
 from app.engine.events import store_missed_events
 from app.engine.handlers import HANDLERS, Services, end_run
 
@@ -56,11 +56,16 @@ class Dispatcher:
 
     async def _work(self, run_id: uuid.UUID, *, catch_up: bool) -> None:
         wake = self._wake[run_id]
+        resumed = False
         while True:
             try:
                 if catch_up and not await self._catch_up(run_id):
                     return
                 await self._process_stored(run_id)
+                if not resumed:
+                    await self._resume_cases(run_id)
+                    resumed = True
+                await self._close_due_cases(run_id)
                 async with self._services.sessions() as session:
                     if (await session.get_one(Run, run_id)).status == RunStatus.ENDED:
                         return
@@ -100,6 +105,49 @@ class Dispatcher:
                 continue
             asked_for_gap = False
             await self._process(event)
+
+    async def _close_due_cases(self, run_id: uuid.UUID) -> None:
+        """In the last 5 city minutes, close every case that is still open."""
+        from datetime import timedelta
+
+        from app.engine.clock import city_clock
+        from app.engine.theft import continue_case
+
+        async with self._services.sessions() as session:
+            run = await session.get_one(Run, run_id)
+            if run.status != RunStatus.RUNNING or run.ends_at is None:
+                return
+            clock = city_clock(run)
+            if clock is None:
+                return
+            city_now = clock.now(datetime.now(UTC))
+            if city_now < run.ends_at - timedelta(minutes=5):
+                return
+            case_ids = (
+                await session.scalars(
+                    select(Case.id).where(Case.run_id == run_id, Case.state != "CLOSED")
+                )
+            ).all()
+        for case_id in case_ids:
+            await continue_case(self._services, case_id, city_now, closing=True)
+
+    async def _resume_cases(self, run_id: uuid.UUID) -> None:
+        """After a restart, continue cases that were waiting on a result."""
+        from app.engine.theft import continue_case
+
+        async with self._services.sessions() as session:
+            case_ids = (
+                await session.scalars(
+                    select(Case.id).where(Case.run_id == run_id, Case.state != "CLOSED")
+                )
+            ).all()
+            run = await session.get_one(Run, run_id)
+        if run.status != RunStatus.RUNNING:
+            return
+        for case_id in case_ids:
+            await continue_case(
+                self._services, case_id, run.clock_at or run.starts_at or datetime.now(UTC)
+            )
 
     async def _catch_up(self, run_id: uuid.UUID) -> bool:
         """Fetch events we missed. Returns False if Byte City no longer has this run."""
@@ -158,10 +206,3 @@ class Dispatcher:
                 return
             corrected = clock.observe(event.at, event.received_real)
             run.clock_at, run.clock_real = corrected.at, corrected.real
-
-
-def city_clock(run: Run) -> CityClock | None:
-    """The run's clock, or None before the run has started."""
-    if run.clock_at is None or run.clock_real is None or run.seconds_per_minute is None:
-        return None
-    return CityClock(run.clock_at, run.clock_real, run.seconds_per_minute, run.ends_at)

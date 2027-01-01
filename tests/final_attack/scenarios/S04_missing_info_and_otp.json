@@ -1,0 +1,136 @@
+{
+  "_notice": "FICTIONAL EXAMPLE DATA ONLY — ASK_CALLER (LATER -> CALLER_UPDATE), ESCALATE for large freeze, WATCH_ACCOUNT, SEND_CODE.",
+  "id": "S04",
+  "title": "Missing Info (ASK_CALLER LATER), Large Freeze Escalation & WATCH_ACCOUNT",
+  "run_id": "R-MOCK-4",
+  "connected_banks": [
+    {
+      "bank": "BCB",
+      "name": "Byte City Bank",
+      "token": "tok-bcb-s04"
+    },
+    {
+      "bank": "OHB",
+      "name": "Old Harbour Bank",
+      "token": "tok-ohb-s04"
+    }
+  ],
+  "documents": [
+    {
+      "id": "DOC-OHB-LARGE",
+      "issuer": "OHB",
+      "title": "OHB Large Freeze & Police Report Policy",
+      "issued": "2026-01-01",
+      "effective": "2026-01-01",
+      "replaces": null,
+      "body": "Freezes over 100000 Tk require ESCALATE approval (AP-) and POLICE_REPORT (F-).",
+      "attachment": null
+    }
+  ],
+  "bank_rules": {
+    "OHB": {
+      "escalate_above": 100000,
+      "police_report_above": 100000,
+      "initial_freeze_kind": "PERMANENT"
+    }
+  },
+  "files": [
+    {
+      "id": "F-401",
+      "name": "gd_report.pdf",
+      "content_type": "application/pdf",
+      "pdf_text": "Fictional Police GD Report confirming theft of 150000 Tk from BC-4001 via TX-4001."
+    }
+  ],
+  "caller_answers": {
+    "POLICE_REPORT": {
+      "status": "LATER",
+      "later_update": {
+        "text": "Here is the police GD PDF.",
+        "attachments": [
+          {
+            "id": "F-401",
+            "name": "gd_report.pdf",
+            "content_type": "application/pdf",
+            "url": "/v1/runs/R-MOCK-4/files/F-401"
+          }
+        ]
+      }
+    },
+    "HOW_IT_HAPPENED": {
+      "status": "AVAILABLE",
+      "text": "Fake bank call tricked me.",
+      "attachments": []
+    }
+  },
+  "accounts": [
+    {
+      "account_id": "BC-4001",
+      "bank": "BCB",
+      "type": "SAVINGS",
+      "opened": "2021-01-01",
+      "customer_id": "C-401",
+      "owner": "Fictional Victim S04",
+      "phone": "01700004001",
+      "sim_changed": null,
+      "balance": 10000,
+      "monthly": []
+    },
+    {
+      "account_id": "OH-4002",
+      "bank": "OHB",
+      "type": "SAVINGS",
+      "opened": "2026-12-26",
+      "customer_id": "C-402",
+      "owner": "Fictional Mule S04",
+      "phone": "01700004002",
+      "sim_changed": null,
+      "balance": 150000,
+      "monthly": []
+    }
+  ],
+  "transfers": [
+    {
+      "ref": "TX-4001",
+      "at": "2027-01-01T22:51:00+06:00",
+      "amount": 150000,
+      "memo": "",
+      "from_account": "BC-4001",
+      "from_bank": "BCB",
+      "to_account": "OH-4002",
+      "to_bank": "OHB"
+    }
+  ],
+  "timeline": [
+    {
+      "delay_s": 0.2,
+      "event": {
+        "kind": "MESSAGE",
+        "id": "MSG-S04-1",
+        "bank": "BCB",
+        "customer": {
+          "id": "C-401",
+          "name": "Fictional Victim S04",
+          "accounts": [
+            "BC-4001"
+          ]
+        },
+        "text": "150000 taka stolen from BC-4001 via TX-4001 to OHB! Please freeze!",
+        "transfer_ref": "TX-4001",
+        "attachments": []
+      }
+    }
+  ],
+  "settle_s": 6,
+  "expectations": {
+    "min_cases_opened": 1,
+    "must_freeze_accounts": [
+      "OH-4002"
+    ],
+    "must_use_actions": [
+      "ESCALATE",
+      "ASK_CALLER"
+    ],
+    "require_permanent_freezes": true
+  }
+}

@@ -30,3 +30,10 @@ class CityClock:
     def real_seconds_until(self, at: datetime, real_now: datetime) -> float:
         minutes = (at - self.now(real_now)).total_seconds() / 60
         return max(minutes * self.seconds_per_minute, 0.0)
+
+
+def city_clock(run) -> CityClock | None:
+    """The run's clock, or None before the run has started."""
+    if run.clock_at is None or run.clock_real is None or run.seconds_per_minute is None:
+        return None
+    return CityClock(run.clock_at, run.clock_real, run.seconds_per_minute, run.ends_at)

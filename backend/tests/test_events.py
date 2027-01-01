@@ -43,6 +43,10 @@ class FakeCity:
         if request.url.path.endswith("/connect"):
             self.connected.append(request.url.path.split("/")[-2])
             return httpx.Response(200, json={})
+        if request.url.path.endswith("/documents"):
+            return httpx.Response(
+                200, json={"documents": [], "total": 0, "limit": 50, "offset": 0, "next": None}
+            )
         return httpx.Response(404, json={"error": "PATH_NOT_FOUND", "message": "…"})
 
     def client(self) -> CityClient:

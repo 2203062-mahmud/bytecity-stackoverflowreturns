@@ -54,9 +54,61 @@ async def run_started(services: Services, event: Event) -> None:
         run.clock_at = event.at
         run.clock_real = event.received_real
     logger.info("Run %s: started, ends at %s", run.city_run_id, run.ends_at)
+    from app.rules.load import load_run_documents
+
+    try:
+        await load_run_documents(services, event.run_id, run.city_run_id)
+    except Exception:
+        logger.exception("Run %s: could not load the rule documents", run.city_run_id)
+
+
+async def message(services: Services, event: Event) -> None:
+    from app.engine.theft import handle_message
+
+    await handle_message(services, event)
+
+
+async def action_result(services: Services, event: Event) -> None:
+    from app.engine.theft import handle_action_result
+
+    await handle_action_result(services, event)
+
+
+async def caller_update(services: Services, event: Event) -> None:
+    from app.engine.theft import handle_caller_update
+
+    await handle_caller_update(services, event)
+
+
+async def transfer_seen(services: Services, event: Event) -> None:
+    from app.engine.theft import handle_transfer_seen
+
+    await handle_transfer_seen(services, event)
+
+
+async def freeze_lapsed(services: Services, event: Event) -> None:
+    from app.engine.theft import handle_freeze_lapsed
+
+    await handle_freeze_lapsed(services, event)
 
 
 async def run_ended(services: Services, event: Event) -> None:
+    from sqlalchemy import select
+
+    from app.db.models import Case
+    from app.engine.theft import continue_case
+
+    async with services.sessions() as session:
+        case_ids = (
+            await session.scalars(
+                select(Case.id).where(Case.run_id == event.run_id, Case.state != "CLOSED")
+            )
+        ).all()
+    for case_id in case_ids:
+        try:
+            await continue_case(services, case_id, event.at, closing=True)
+        except Exception:
+            logger.exception("Could not finish case %s", case_id)
     await end_run(services.sessions, event.run_id)
 
 
@@ -70,5 +122,10 @@ async def end_run(sessions: Sessions, run_id: uuid.UUID) -> None:
 HANDLERS: dict[str, Handler] = {
     "BANK_JOINED": bank_joined,
     "RUN_STARTED": run_started,
+    "MESSAGE": message,
+    "ACTION_RESULT": action_result,
+    "CALLER_UPDATE": caller_update,
+    "TRANSFER_SEEN": transfer_seen,
+    "FREEZE_LAPSED": freeze_lapsed,
     "RUN_ENDED": run_ended,
 }

@@ -1,6 +1,6 @@
 # API reference
 
-**Status: design contract. None of our endpoints are built yet.** Backend and front end both follow this file; if the code must differ, change this file in the same commit.
+**Status: design contract.** `POST /events` and `GET /healthz` are built. The portal endpoints are not built yet. Backend and front end both follow this file; if the code must differ, change this file in the same commit.
 
 | Part | What it covers | Who uses it |
 | --- | --- | --- |
@@ -42,6 +42,7 @@ Access: **City** = Byte City's key, **Public** = no login, **Any** = any signed-
 | `GET` | `/api/cases/{case_id}/timeline` | Admin, Officer | Every step, in order |
 | `GET` | `/api/cases/{case_id}/money-map` | Admin, Officer | Where the money went |
 | `GET` | `/api/cases/{case_id}/links` | Admin, Officer | Related cases |
+| `GET` | `/api/cases/{case_id}/corrections` | Admin, Officer | Corrections saved on this case |
 | `POST` | `/api/cases/{case_id}/corrections` | Officer | Mark a decision as wrong |
 | `GET` | `/api/freezes` | Admin, Officer | List freezes |
 | **Notices and documents** | | | |
@@ -74,6 +75,8 @@ Login sets a session cookie: `HttpOnly`, `SameSite=Lax`, and `Secure` when onlin
 ```json
 {"items": [], "total": 45, "limit": 20, "offset": 0}
 ```
+
+The timeline is not paged. It returns every step. `after` only skips steps the page already has.
 
 ### Errors
 
@@ -174,6 +177,8 @@ Suspending takes effect on the officer's **next request**. The AI keeps working 
 
 ### `GET /api/admin/overview?run_id=`
 
+Without `run_id`, the latest run is used. Before the first run, or when `run_id` is unknown, the answer is `404 NOT_FOUND`.
+
 ```json
 {"run_id": "…", "city_now": "2027-01-01T23:24:00+06:00", "status": "RUNNING",
  "cases": {"open": 3, "closed": 5, "unsure": 1},
@@ -195,6 +200,8 @@ Suspending takes effect on the officer's **next request**. The AI keeps working 
 
 ### `GET /api/admin/costs?run_id=`
 
+Same run choice as overview. Before the first run, or when `run_id` is unknown, the answer is `404 NOT_FOUND`.
+
 ```json
 {"total_usd": 0.0831, "cases_usd": 0.0612, "no_case_usd": 0.0031, "shared_usd": 0.0188,
  "by_model": [{"model": "…", "calls": 21, "input_tokens": 40210, "output_tokens": 6120, "cost_usd": 0.0344}],
@@ -209,10 +216,12 @@ Suspending takes effect on the officer's **next request**. The AI keeps working 
 
 ```json
 {"items": [{"run_id": "…", "city_run_id": "R-1", "status": "RUNNING", "starts_at": "…", "ends_at": "…",
+  "city_now": "2027-01-01T23:24:00+06:00", "seconds_per_minute": 9,
   "connected_banks": ["BCB", "DOEL", "NEON", "OHB"], "case_count": 8}], "total": 1, "limit": 20, "offset": 0}
 ```
 
-For an officer, `case_count` includes only cases they may see.
+- `city_now` is the run's current city time. Officers need it for a live countdown on a temporary freeze. Before the clock starts, and after the run ends, it is the last known city time. With no runs yet, `items` is empty.
+- For an officer, `case_count` includes only cases they may see.
 
 ### `GET /api/cases`
 
@@ -246,11 +255,13 @@ All the fields above, plus:
 ```json
 {
   "view": "CALLER_BANK",
+  "city_now": "2027-01-01T23:24:00+06:00",
   "messages": [{"message_id": "MSG-909", "at": "…", "customer_name": "Rahima Khatun", "text": "…", "language": "BANGLISH"}],
   "summary": "The caller says 85,000 Tk left her account without permission.",
   "accounts": [{"account": "BC-2207", "bank": "BCB", "masked": false, "role": "RECEIVER", "verdict": "INVOLVED", "stolen_received": 85000, "stolen_left": 0}],
   "decisions": [{
-    "decision_id": "…", "at": "…", "type": "FREEZE", "verdict": "INVOLVED", "confidence": "HIGH",
+    "decision_id": "…", "at": "…", "type": "FREEZE", "account": "NB-4471", "bank": "NEON",
+    "verdict": "INVOLVED", "confidence": "HIGH",
     "reason": "85,000 Tk arrived and nearly all of it left within 4 minutes.",
     "signals": [{"name": "FAST_PASS_THROUGH", "direction": "SUSPICIOUS", "detail": "100% left in 4 minutes"}],
     "innocent_explanation": "None found that fits the records",
@@ -259,10 +270,13 @@ All the fields above, plus:
     "evidence": ["TX-6048556", "ST-1"],
     "decided_by": "CODE", "corrections_used": []
   }],
+  "corrections": [],
   "freezes": [],
   "message_to_caller": null, "report_to_bank": null
 }
 ```
+
+- Every decision names the `account` and `bank` it judged. A trail bank receives only decisions about its own accounts.
 
 - `view`: `ADMIN`, `CALLER_BANK`, `TRAIL_BANK`. It tells the page why some fields are missing.
 - `role`: `VICTIM`, `RECEIVER`, `PASS_THROUGH`, `MERCHANT`, `SUBJECT`
@@ -271,7 +285,7 @@ All the fields above, plus:
 
 ### `GET /api/cases/{case_id}/timeline?after=`
 
-Pass the last `seq` as `after` to get only new steps.
+Returns every step, in order. Pass the last `seq` as `after` to get only new steps. There is no `limit`.
 
 ```json
 {"items": [{
@@ -303,13 +317,22 @@ Pass the last `seq` as `after` to get only new steps.
 
 `reason`: `SAME_SUSPECT_ACCOUNT`, `SAME_THEFT`. Cases this bank may not open are counted in `hidden_count`, without details.
 
+### `GET /api/cases/{case_id}/corrections`
+
+```json
+{"items": [{"correction_id": "…", "decision_id": "…", "account": "NB-4471", "correct_verdict": "INNOCENT",
+  "reason": "This shop has paid the same suppliers for years.", "created_at_real": "2027-01-01T11:40:00+06:00"}]}
+```
+
+The same list is on the case itself, so a reload still shows it. A trail bank sees only corrections about its own accounts.
+
 ### `POST /api/cases/{case_id}/corrections`
 
 ```json
 {"decision_id": "…", "correct_verdict": "INNOCENT", "reason": "This shop has paid the same suppliers for years."}
 ```
 
-`201` with the saved correction. It helps in later, similar cases. It doesn't change this case, and it never overrides a bank rule.
+`201` with the saved correction, in the same shape as the list. It helps in later, similar cases. It doesn't change this case, and it never overrides a bank rule.
 
 ### `GET /api/freezes?run_id=&status=`
 
@@ -356,9 +379,15 @@ The **server** removes these fields; the page never receives them.
 | Its own accounts and freezes | Yes | Full | Full | No |
 | Another bank's accounts | Yes | Masked: `NB-••71` | Masked | No |
 | Caller's name, messages, reply | Yes | Yes | No | No |
+| `summary`, `report_to_bank` | Yes | Yes | No | No |
+| Timeline title and detail | Yes | Yes | Only steps about its own accounts, with the caller's story removed | No |
+| Decisions | All | All | Only decisions about its own accounts | No |
+| Corrections | Yes | Yes | Only corrections about its own accounts | No |
 | Reasons and evidence ids | All | All | Only for its own accounts | No |
 | Names, phones, balances at another bank | No | No | No | No |
 | LLM cost | Yes | Yes | No | No |
+
+`summary`, `report_to_bank` and timeline text can repeat the caller's story. A bank on the money trail must not receive them.
 
 Tests must try another bank's `case_id` directly on **every** case endpoint and expect `404`.
 
