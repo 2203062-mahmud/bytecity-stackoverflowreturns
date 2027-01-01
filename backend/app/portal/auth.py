@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from app.api.errors import ApiError
 from app.db.models import PortalBank, PortalSession, PortalUser
+from app.portal.guard import check_login_rate, cookie_secure
 
 router = APIRouter()
 hasher = PasswordHasher()
@@ -128,6 +129,7 @@ async def signup(request: Request) -> dict:
 
 @router.post("/api/auth/login")
 async def login(request: Request, response: Response) -> dict:
+    check_login_rate(request)
     body = await request.json()
     async with request.app.state.database.sessions.begin() as session:
         user = await session.scalar(select(PortalUser).where(PortalUser.email == body.get("email")))
@@ -139,7 +141,13 @@ async def login(request: Request, response: Response) -> dict:
             raise ApiError(401, "WRONG_LOGIN", "The email or password is wrong.") from None
         session_id = secrets.token_hex(24)
         session.add(PortalSession(id=session_id, user_id=user.id))
-    response.set_cookie(COOKIE, _sign(request, session_id), httponly=True, samesite="lax")
+    response.set_cookie(
+        COOKIE,
+        _sign(request, session_id),
+        httponly=True,
+        samesite="lax",
+        secure=cookie_secure(request),
+    )
     return me_body(user, await _suspended(request, user))
 
 
@@ -151,6 +159,7 @@ async def me(request: Request) -> dict:
 
 @router.post("/api/auth/logout", status_code=204)
 async def logout(request: Request, response: Response) -> Response:
+    await current_user(request)
     session_id = _read_cookie(request)
     if session_id:
         async with request.app.state.database.sessions.begin() as session:

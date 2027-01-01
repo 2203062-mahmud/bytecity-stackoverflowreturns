@@ -27,7 +27,11 @@ async def api(settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(settings, FakeCity().client())
     async with (
         app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://us") as client,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app),
+            base_url="http://us",
+            headers={"Origin": "http://us"},
+        ) as client,
     ):
         yield client
 
@@ -71,3 +75,70 @@ async def test_overview_before_a_run_is_missing(api):
     )
     missing = await api.get("/api/admin/overview")
     assert missing.status_code == 404
+
+
+async def test_another_bank_cannot_open_a_case_by_id(api, database):
+    import uuid
+    from datetime import UTC, datetime
+
+    from app.db.models import Case, Run
+
+    run_id = uuid.uuid4()
+    case_id = uuid.uuid4()
+    async with database.sessions.begin() as session:
+        session.add(Run(id=run_id, city_run_id="R-8", status="ENDED"))
+        await session.flush()
+        session.add(
+            Case(
+                id=case_id,
+                run_id=run_id,
+                city_case_id="K-8",
+                kind="THEFT",
+                state="CLOSED",
+                outcome="RECOVERED",
+                caller_bank="BCB",
+                customer_id="C-1",
+                customer_name="Caller",
+                customer_accounts=["BC-1"],
+                language="ENGLISH",
+                summary="Secret story",
+                opened_at=datetime.now(UTC),
+            )
+        )
+    await api.post(
+        "/api/auth/login",
+        json={"email": "admin@goldenhour.example", "password": "admin-password"},
+    )
+    signup = await api.post(
+        "/api/auth/signup",
+        json={
+            "name": "Neon Officer",
+            "email": "neon-scope@example.com",
+            "password": "long-enough-password",
+            "bank": "NEON",
+        },
+    )
+    await api.post(f"/api/admin/officers/{signup.json()['officer_id']}/approve")
+    await api.post(
+        "/api/auth/login",
+        json={"email": "neon-scope@example.com", "password": "long-enough-password"},
+    )
+    for path in (
+        f"/api/cases/{case_id}",
+        f"/api/cases/{case_id}/timeline",
+        f"/api/cases/{case_id}/money-map",
+        f"/api/cases/{case_id}/links",
+        f"/api/cases/{case_id}/corrections",
+    ):
+        hidden = await api.get(path)
+        assert hidden.status_code == 404
+
+
+async def test_a_changing_request_needs_the_same_origin(api):
+    refused = await api.post(
+        "/api/auth/login",
+        json={"email": "admin@goldenhour.example", "password": "admin-password"},
+        headers={"Origin": "http://elsewhere"},
+    )
+    assert refused.status_code == 403
+    assert refused.json()["error"] == "FORBIDDEN"
