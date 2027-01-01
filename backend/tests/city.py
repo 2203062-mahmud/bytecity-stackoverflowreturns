@@ -82,6 +82,9 @@ class City:
     async def add_message(self, run: str, case: str, message: str) -> dict:
         return {}
 
+    async def reply(self, run: str, message: str, text: str) -> dict:
+        return {}
+
     async def start_action(self, run, case, action, *, idempotency_key, priority) -> dict:
         self.actions.append(action)
         return {"action_id": f"A-{len(self.actions)}"}

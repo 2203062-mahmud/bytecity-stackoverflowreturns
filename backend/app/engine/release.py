@@ -11,6 +11,7 @@ from app.city.rate_limit import Priority
 from app.db.models import Action, Case, Decision, Freeze, RulePolicyRow
 from app.engine.action_log import actions_of, answer_status, is_open
 from app.engine.handlers import Services
+from app.engine.llm_cost import with_cost
 from app.engine.theft import (
     _account,
     _account_transfers,
@@ -189,7 +190,8 @@ async def _compare(
         ],
     )
     try:
-        return (await services.llm.read_caller_answer(question)).output
+        answer = services.llm.read_caller_answer(question)
+        return (await with_cost(services, answer, run_id=case.run_id, case_id=case.id)).output
     except LLMUnavailableError:
         return (await FallbackLLMService().read_caller_answer(question)).output
 

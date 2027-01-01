@@ -17,6 +17,17 @@ class Hop:
     to_account: str
     to_bank: str
 
+    def as_record(self) -> dict:
+        """What the money map needs. The sender is the account that keeps the record."""
+        return {
+            "ref": self.ref,
+            "at": self.at.isoformat(),
+            "amount": self.amount,
+            "stolen_part": self.stolen_part,
+            "to_account": self.to_account,
+            "to_bank": self.to_bank,
+        }
+
 
 @dataclass
 class Holding:

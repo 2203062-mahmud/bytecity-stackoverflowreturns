@@ -241,6 +241,8 @@ class MoneyFlow(Base):
     arrived_at: Mapped[datetime]
     traces: Mapped[list[Any]]
     role: Mapped[str]
+    # The transfers that took stolen money on from here, each with its stolen part.
+    sent_on: Mapped[list[Any]] = mapped_column(default=list)
 
 
 class Action(Base):
@@ -296,6 +298,27 @@ class Decision(Base):
     signals: Mapped[list[Any]]
     unsure: Mapped[bool] = mapped_column(default=False)
     decided_by: Mapped[str]
+    corrections_used: Mapped[list[Any]] = mapped_column(default=list)
+
+
+class LLMCallRow(Base):
+    """One request to a model. Without a case, it read a bank document or a simple question."""
+
+    __tablename__ = "llm_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("cases.id", ondelete="SET NULL"), index=True
+    )
+    message_id: Mapped[str | None]
+    purpose: Mapped[str]
+    model: Mapped[str]
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    cost_usd: Mapped[float]
+    duration_ms: Mapped[int]
+    created_real: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
 
 
 class PortalUser(Base):

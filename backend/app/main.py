@@ -1,6 +1,5 @@
 """Builds the application."""
 
-import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,6 +14,7 @@ from app.db.session import Database
 from app.engine.dispatcher import Dispatcher
 from app.engine.handlers import Services
 from app.llm import create_llm_service
+from app.logs import set_up_logs
 from app.portal import auth, routes
 from app.portal.auth import ensure_admin
 from app.portal.guard import check_origin
@@ -50,8 +50,7 @@ def create_app(settings: Settings | None = None, city: CityClient | None = None)
         await client.close()
         await database.close()
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    set_up_logs()
     app = FastAPI(title="Golden Hour", lifespan=lifespan)
     add_error_handlers(app)
 

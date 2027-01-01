@@ -6,7 +6,8 @@ import uuid
 
 from app.db.models import Case, SeenFile, SeenTransfer
 from app.engine.handlers import Services
-from app.llm.contract import FileInput, LLMUnavailableError
+from app.engine.llm_cost import with_cost
+from app.llm.contract import FileInput, FileReading, LLMUnavailableError
 from app.llm.fallback import FallbackLLMService
 from app.rules.text import pdf_text
 
@@ -42,7 +43,9 @@ async def read_one(
             return existing
     content = await services.city.file(city_run_id, file_id)
     extracted = pdf_text(content) or None
-    reading = await _read(services, attachment.get("name") or file_id, content, extracted)
+    name = attachment.get("name") or file_id
+    payload = FileInput(name=name, content=content, extracted_text=extracted)
+    reading = await _read(services, run_id, case_id, payload)
     extra_transfers, extra_amounts = facts_from_text(reading.text or extracted or "")
     transfers = list(dict.fromkeys([*reading.transfers, *extra_transfers]))
     amounts = list(dict.fromkeys([*reading.amounts, *extra_amounts]))
@@ -51,7 +54,7 @@ async def read_one(
         run_id=run_id,
         id=file_id,
         case_id=case_id,
-        name=attachment.get("name") or file_id,
+        name=name,
         text=reading.text,
         kind=reading.kind,
         amounts=amounts,
@@ -65,10 +68,12 @@ async def read_one(
     return row
 
 
-async def _read(services: Services, name: str, content: bytes, extracted: str | None):
-    payload = FileInput(name=name, content=content, extracted_text=extracted)
+async def _read(
+    services: Services, run_id: uuid.UUID, case_id: uuid.UUID | None, payload: FileInput
+) -> FileReading:
     try:
-        return (await services.llm.read_file(payload)).output
+        answer = services.llm.read_file(payload)
+        return (await with_cost(services, answer, run_id=run_id, case_id=case_id)).output
     except LLMUnavailableError:
         return (await FallbackLLMService().read_file(payload)).output
 

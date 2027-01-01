@@ -1,15 +1,14 @@
 """What the models see when they weigh an account: facts from the bank's records, never a guess."""
 
-import re
 from datetime import datetime
 
 from app.investigate.signals import AccountFacts
 from app.llm.contract import AccountReviewInput, EvidenceItem, Signal, SignalDirection
+from app.phones import mask_phones
 
 QUIET_DAYS = 60
 MAX_TRANSFERS_SINCE = 12
 MAX_TRANSFERS_BEFORE = 12
-PHONE_NUMBER = re.compile(r"[0০][1১][\dX-]{8,}")
 
 
 def build_review_input(
@@ -129,9 +128,7 @@ def _describe_transfer(transfer: dict, is_stolen: bool, earlier_contacts: set) -
 
 def _describe_statements(statements: dict[str, str]) -> list[EvidenceItem]:
     return [
-        EvidenceItem(
-            id=id, description=f"The caller explains: {PHONE_NUMBER.sub('[phone number]', text)}"
-        )
+        EvidenceItem(id=id, description=f"The caller explains: {mask_phones(text)}")
         for id, text in statements.items()
     ]
 

@@ -12,6 +12,7 @@ from app.db.models import Case, Event, Run, RunStatus
 from app.engine.clock import city_clock
 from app.engine.events import store_missed_events
 from app.engine.handlers import HANDLERS, Services, end_run
+from app.phones import mask_phones
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,7 @@ class Dispatcher:
                 problem = None
                 break
             except Exception as error:
-                problem = f"{type(error).__name__}: {error}"
+                problem = mask_phones(f"{type(error).__name__}: {error}")
                 logger.exception("Event %s (%s), attempt %d failed", event.n, event.kind, attempt)
                 if attempt < ATTEMPTS:
                     await asyncio.sleep(attempt)
