@@ -1,5 +1,6 @@
 """Loads a run's documents and turns them into rules."""
 
+import asyncio
 import logging
 import uuid
 from datetime import date, datetime
@@ -9,10 +10,9 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import ChannelRuleRow, Document, RulePolicyRow
 from app.engine.handlers import Services
-from app.llm import create_llm_service
-from app.llm.contract import DocumentInput, LLMUnavailableError
+from app.llm.contract import CompiledDocument, DocumentInput, LLMService, LLMUnavailableError
 from app.rules.extract import extract_rules
-from app.rules.force import LibraryDocument, in_force
+from app.rules.force import BANKS, LibraryDocument, in_force
 from app.rules.text import pdf_text
 
 logger = logging.getLogger(__name__)
@@ -20,9 +20,7 @@ logger = logging.getLogger(__name__)
 
 async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id: str) -> None:
     documents = await services.city.run_documents(city_run_id)
-    llm = create_llm_service()
     library: list[LibraryDocument] = []
-    compiled_by_id = {}
     async with services.sessions.begin() as session:
         for raw in documents:
             text = raw.get("body") or ""
@@ -55,7 +53,7 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
                     text,
                 )
             )
-            compiled_by_id[raw["id"]] = await _compile(llm, raw, text)
+        compiled_by_id = await _compile_all(services.llm, library)
 
         await session.execute(delete(RulePolicyRow).where(RulePolicyRow.run_id == run_id))
         await session.execute(delete(ChannelRuleRow).where(ChannelRuleRow.run_id == run_id))
@@ -74,9 +72,7 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
                 continue
             source = next(d for d in library if d.id == document_id)
             issuer = source.issuer
-            if issuer not in {"BCB", "DOEL", "NEON", "OHB", "SKY"}:
-                continue
-            if not _about_fraud(source.title, source.text):
+            if not _may_hold_rules(source):
                 continue
             skip_freeze = any(
                 item.startswith(document_id) for item in replaced_sections_of(compiled_by_id)
@@ -118,6 +114,10 @@ async def load_run_documents(services: Services, run_id: uuid.UUID, city_run_id:
     logger.info("Run %s: loaded %d documents", city_run_id, len(documents))
 
 
+def _may_hold_rules(document: LibraryDocument) -> bool:
+    return document.issuer in BANKS and _about_fraud(document.title, document.text)
+
+
 def _about_fraud(title: str, text: str) -> bool:
     blob = f"{title}\n{text[:400]}".lower()
     return any(word in blob for word in ("fraud", "freeze", "ফ্রিজ", "জালিয়াতি", "ফ্রড", "protection"))
@@ -130,22 +130,31 @@ def replaced_sections_of(compiled_by_id: dict) -> set[str]:
     return found
 
 
-async def _compile(llm, raw: dict, text: str):
+async def _compile_all(
+    llm: LLMService, library: list[LibraryDocument]
+) -> dict[str, CompiledDocument]:
+    """All at the same time, because the run's clock is already ticking."""
+    compiled = await asyncio.gather(*(_compile(llm, document) for document in library))
+    return {result.document_id: result for result in compiled}
+
+
+async def _compile(llm: LLMService, source: LibraryDocument) -> CompiledDocument:
     document = DocumentInput(
-        id=raw["id"],
-        issuer=raw["issuer"],
-        title=raw["title"],
-        effective=date.fromisoformat(raw["effective"]),
-        replaces=raw.get("replaces"),
-        text=text,
+        id=source.id,
+        issuer=source.issuer,
+        title=source.title,
+        effective=source.effective,
+        replaces=source.replaces,
+        text=source.text,
     )
+    if not _may_hold_rules(source):
+        return extract_rules(document)
     try:
         result = await llm.compile_document(document)
-        if result.output.policies or result.output.channel_rules:
-            return result.output
     except LLMUnavailableError:
-        pass
-    return extract_rules(document)
+        return extract_rules(document)
+    # Without calls no model has read it. With calls, finding no rule is an answer too.
+    return result.output if result.calls else extract_rules(document)
 
 
 async def policies_for(services: Services, run_id: uuid.UUID, bank: str) -> list[RulePolicyRow]:

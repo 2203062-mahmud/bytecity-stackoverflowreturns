@@ -11,6 +11,8 @@ from app.llm.contract import (
     AccountReview,
     AccountReviewInput,
     Answer,
+    CallerAnswerInput,
+    CallerAnswerReading,
     ClosingInput,
     ClosingTexts,
     CompiledDocument,
@@ -98,3 +100,14 @@ class FallbackLLMService:
 
     async def compile_document(self, document: DocumentInput) -> LLMResult[CompiledDocument]:
         return LLMResult(output=CompiledDocument(document_id=document.id, unsure_about=[NO_MODEL]))
+
+    async def read_caller_answer(self, answer: CallerAnswerInput) -> LLMResult[CallerAnswerReading]:
+        return LLMResult(
+            output=CallerAnswerReading(
+                summary=f"{NO_MODEL}, so this answer was not compared with the records.",
+                unsure_about=[NO_MODEL],
+            )
+        )
+
+    async def close(self) -> None:
+        """Nothing to release."""

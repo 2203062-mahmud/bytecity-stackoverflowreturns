@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     city_requests_per_second: int = 8
     city_timeout_seconds: float = 15.0
 
+    llm_base_url: str = "https://openrouter.ai/api/v1"
+    llm_api_key: SecretStr = SecretStr("")
+    llm_model_fast: str = ""
+    llm_model_strong: str = ""
+    llm_model_judge: str = ""
+
     session_secret: SecretStr = SecretStr("")
     admin_email: str = ""
     admin_password: SecretStr = SecretStr("")

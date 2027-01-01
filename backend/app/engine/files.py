@@ -6,7 +6,6 @@ import uuid
 
 from app.db.models import Case, SeenFile, SeenTransfer
 from app.engine.handlers import Services
-from app.llm import create_llm_service
 from app.llm.contract import FileInput, LLMUnavailableError
 from app.llm.fallback import FallbackLLMService
 from app.rules.text import pdf_text
@@ -43,7 +42,7 @@ async def read_one(
             return existing
     content = await services.city.file(city_run_id, file_id)
     extracted = pdf_text(content) or None
-    reading = await _read(attachment.get("name") or file_id, content, extracted)
+    reading = await _read(services, attachment.get("name") or file_id, content, extracted)
     extra_transfers, extra_amounts = facts_from_text(reading.text or extracted or "")
     transfers = list(dict.fromkeys([*reading.transfers, *extra_transfers]))
     amounts = list(dict.fromkeys([*reading.amounts, *extra_amounts]))
@@ -66,11 +65,10 @@ async def read_one(
     return row
 
 
-async def _read(name: str, content: bytes, extracted: str | None):
-    llm = create_llm_service()
+async def _read(services: Services, name: str, content: bytes, extracted: str | None):
     payload = FileInput(name=name, content=content, extracted_text=extracted)
     try:
-        return (await llm.read_file(payload)).output
+        return (await services.llm.read_file(payload)).output
     except LLMUnavailableError:
         return (await FallbackLLMService().read_file(payload)).output
 

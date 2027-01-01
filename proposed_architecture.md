@@ -216,7 +216,7 @@ If Neon needs a police report, its amount and transaction must match the records
 
 ### 5.5 Preparing and changing rules
 
-- **Before a run:** fetch all documents, extract text, compile fraud rules with `STRONG` into a strict schema, and cache them by content hash. We review the result against the tables above.
+- **Before a run:** fetch all documents, extract text, compile fraud rules with `FAST` into a strict schema, and cache them by content hash. We review the result against the tables above.
 - **During a run:** `RULE_CHANGE` compiles the new document for **that run only**.
 - **If compiling fails:** keep the source text, mark the bank's rule as uncertain, attach all relevant evidence, and flag the case.
 
@@ -525,18 +525,23 @@ This matters most at DOEL, where a blind resend could freeze an innocent amount 
 | Job | Model | When |
 |---|---|---|
 | Understand a message | `FAST` | Once per message |
-| Read a file | `FAST` with vision if scanned | Once per file, cached |
-| Weigh an unclear account | `STRONG` | Only when code can't decide |
-| Write to caller and bank | `FAST` | Once at closing |
-| Answer a question | `FAST` | Question messages only |
-| Compile a rule | `STRONG` | Once per document, plus rule changes |
+| Read a file | `FAST`, which gets the PDF itself if scanned | Once per file, cached |
+| Weigh an unclear account | `STRONG` + `JUDGE` | Only when code can't decide |
+| Compare a caller's answer with the records | `STRONG` + `JUDGE` | Once per answer about an account |
+| Write to caller and bank | `FAST`, one request each | Once at closing |
+| Answer a question | `JUDGE` picks sources, `FAST` answers | Question messages only |
+| Compile a rule | `FAST` | Once per document, plus rule changes |
+
+**Two models must agree.** An account is `INVOLVED`, or a caller's claim is supported, only when `STRONG` and `JUDGE` say so independently. If they differ, or `JUDGE` is down, the result is "unclear".
+
+**The caller's message is written without the bank's facts.** The model that writes it never receives them, so it can't leak them.
 
 - Most cases should need two to four calls.
 - Every call records its purpose, model, tokens, time and estimated cost. Each case shows **one cost number**.
 - Shared document preparation is shown separately, not hidden inside one case.
-- **Provider: OpenRouter for now.** Both models must handle Bangla, and return structured output. `FAST` also needs vision. Check the account's credit and rate limits before the live run.
-- `LLM_BASE_URL`, `LLM_MODEL_FAST` and `LLM_MODEL_STRONG` are settings, so changing a model or provider needs no code change.
-- Choose the two models from different companies, so that one company's outage doesn't stop both. OpenRouter itself is still a single point of failure; if it goes down, the code-only fallback in section 9.2 takes over.
+- **Provider: OpenRouter.** `FAST` is GPT-6 Luna, `STRONG` is DeepSeek V4.1 Flash, and `JUDGE` is Jev 1.16, a decision model that returns only choices and probabilities. We chose them by testing five models on invented Bangla, Banglish and English samples. Check the account's credit and rate limits before the live run.
+- `LLM_BASE_URL`, `LLM_MODEL_FAST`, `LLM_MODEL_STRONG` and `LLM_MODEL_JUDGE` are settings, so changing a model needs no code change.
+- `FAST` and `STRONG` come from different companies and stand in for each other, so one company's outage doesn't stop both. OpenRouter itself is still a single point of failure; if it goes down, the code-only fallback in section 9.2 takes over.
 
 ---
 
