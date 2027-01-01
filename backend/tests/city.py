@@ -86,6 +86,9 @@ class City:
         self.actions.append(action)
         return {"action_id": f"A-{len(self.actions)}"}
 
+    async def action(self, run: str, action: str) -> dict:
+        return {"result": None}
+
     async def close_case(self, run: str, case: str, closing: dict) -> dict:
         self.closed[case] = closing
         return {}

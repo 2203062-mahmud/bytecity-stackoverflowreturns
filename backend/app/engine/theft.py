@@ -23,6 +23,7 @@ from app.db.models import (
     SeenTransfer,
     Timeline,
 )
+from app.engine.accepted_freeze import record_accepted_freeze
 from app.engine.action_log import (
     actions_of,
     answer_status,
@@ -31,7 +32,7 @@ from app.engine.action_log import (
     may_escalate,
     refusals_of,
 )
-from app.engine.clock import CLOSING_WINDOW, RENEW_BEFORE, TEMPORARY_FREEZE, city_clock
+from app.engine.clock import CLOSING_WINDOW, RENEW_BEFORE, city_clock
 from app.engine.files import read_attachments
 from app.engine.handlers import Services
 from app.engine.judgement import Judgement, judge_account
@@ -94,7 +95,7 @@ async def handle_message(services: Services, event) -> None:
 
     owner_accounts = set(payload["customer"]["accounts"])
     left_caller = bool(transfer and transfer["from_account"] in owner_accounts)
-    theft = left_caller or _reports_theft(understanding, payload["text"])
+    theft = _reports_theft(understanding, payload["text"], left_caller)
     if understanding.story in {StoryType.GOODS_DISPUTE, StoryType.PRIVATE_DISPUTE}:
         theft = False
     language = reply_language(payload["text"], understanding.language)
@@ -148,11 +149,19 @@ async def handle_message(services: Services, event) -> None:
     await _investigate(services, case, transfer, event.at)
 
 
-def _reports_theft(understanding: MessageUnderstanding, text: str) -> bool:
-    """Code reads the words itself when the models are down or unsure."""
-    if understanding.intent == Intent.UNCLEAR:
-        return looks_like_theft(text) and not looks_like_release(text)
-    return understanding.intent == Intent.THEFT_REPORT
+def _reports_theft(understanding: MessageUnderstanding, text: str, left_caller: bool) -> bool:
+    """Code reads the words itself when the models are down or unsure.
+
+    `left_caller` says that the message names a transfer out of the caller's own account. That
+    alone proves nothing: people also ask whether their payment arrived.
+    """
+    if understanding.intent == Intent.THEFT_REPORT or (left_caller and looks_like_theft(text)):
+        return True
+    if understanding.intent != Intent.UNCLEAR:
+        return False
+    if left_caller:
+        return not looks_like_question(text)
+    return looks_like_theft(text) and not looks_like_release(text)
 
 
 async def handle_action_result(services: Services, event) -> None:
@@ -199,34 +208,7 @@ async def handle_action_result(services: Services, event) -> None:
             if freeze:
                 freeze.status = "RELEASED"
         if action.type == "REQUEST_FREEZE" and result.get("status") == "ACCEPTED":
-            account = await session.get_one(SeenAccount, (event.run_id, action.body["account_id"]))
-            expires = None
-            if result.get("kind") == "TEMPORARY":
-                expires = event.at + TEMPORARY_FREEZE
-            renewed = await session.scalar(
-                select(Freeze).where(
-                    Freeze.run_id == event.run_id, Freeze.city_freeze_id == result["freeze_id"]
-                )
-            )
-            if renewed:
-                renewed.expires_at = expires
-            else:
-                session.add(
-                    Freeze(
-                        run_id=event.run_id,
-                        case_id=case.id,
-                        city_freeze_id=result["freeze_id"],
-                        account_id=action.body["account_id"],
-                        bank=account.bank,
-                        amount=action.body["amount"],
-                        basis=action.body["basis"],
-                        kind=result.get("kind") or "PERMANENT",
-                        status="ACTIVE",
-                        expires_at=expires,
-                        evidence=action.body.get("evidence") or [],
-                    )
-                )
-                case.amount_frozen += action.body["amount"]
+            await record_accepted_freeze(session, action, event.at)
         case_id = case.id
         city_run_id = event.payload["run_id"]
     if files:
@@ -236,9 +218,10 @@ async def handle_action_result(services: Services, event) -> None:
                 stored = await session.get_one(Case, case_id)
                 stored.police_report_id = None
     if listed:
-        from app.engine.recover import apply_request_list
+        from app.engine.recover import apply_request_list, list_requests
 
-        await apply_request_list(services, case_id, result.get("requests") or [])
+        if await apply_request_list(services, case_id, result.get("requests") or []):
+            await list_requests(services, case_id)
     if refused_basis:
         await _reload_rules(services, event.run_id, city_run_id, refused_basis)
     await _continue(services, case_id, event.at)
@@ -680,29 +663,26 @@ async def _refresh_trail(services: Services, case: Case) -> None:
 
 
 async def _follow(services: Services, case: Case, transfer: dict) -> dict:
+    """Trace the money, looking up only the accounts that stolen money reached."""
     city_run = await _city_run(services, case.run_id)
     outgoing: dict[str, list[dict]] = {}
-    frontier = [transfer["to_account"]]
-    seen = set()
-    while frontier:
-        account = frontier.pop(0)
-        if account in seen or account in {"CASH", "UNKNOWN"}:
-            continue
-        seen.add(account)
-        rows = await _account_transfers(services, case.run_id, city_run, account)
-        outgoing[account] = sorted(rows, key=lambda t: t["at"])
-        for row in rows:
-            other = row.get("other")
-            if row["dir"] == "OUT" and other and other not in seen:
-                frontier.append(other)
-    return trace(
-        transfer["to_account"],
-        transfer["to_bank"],
-        transfer["amount"],
-        datetime.fromisoformat(transfer["at"]),
-        transfer["ref"],
-        outgoing,
-    )
+    while True:
+        holdings = trace(
+            transfer["to_account"],
+            transfer["to_bank"],
+            transfer["amount"],
+            datetime.fromisoformat(transfer["at"]),
+            transfer["ref"],
+            outgoing,
+        )
+        unread = [account for account in holdings if account not in outgoing]
+        if not unread:
+            return holdings
+        found = await asyncio.gather(
+            *(_account_transfers(services, case.run_id, city_run, account) for account in unread)
+        )
+        for account, rows in zip(unread, found, strict=True):
+            outgoing[account] = sorted(rows, key=lambda t: t["at"])
 
 
 async def _open_case(services, event, payload, understanding, transfer) -> Case:
