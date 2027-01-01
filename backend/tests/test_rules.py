@@ -131,6 +131,66 @@ def test_a_freeze_without_a_trace_is_refused():
     assert plan.reason.startswith("Missing evidence")
 
 
+def test_doel_circular_12_needs_the_caller_statement():
+    compiled = extract_rules(
+        DocumentInput(
+            id="DW-C12",
+            issuer="DOEL",
+            title="Circular 12",
+            effective=date(2027, 1, 1),
+            text=(
+                "1. Every freeze request now needs a trace and the caller's statement.\n"
+                "2. One request may freeze up to 50,000 Tk.\n"
+                "3. Freezes made under DW-C11 are under review and must be confirmed.\n"
+            ),
+        )
+    )
+    freeze = compiled.policies[0]
+    assert "STATEMENT" in freeze.required_evidence
+    assert freeze.basis == "DW-C12"
+
+
+def test_confirming_an_under_review_freeze_needs_the_new_rule_evidence():
+    from app.rules.gate import plan_confirm
+
+    policy = RulePolicyRow(
+        run_id=None,
+        document_id="DW-C12",
+        bank="DOEL",
+        action="FREEZE",
+        section="1",
+        basis="DW-C12",
+        required_evidence=["TRACE", "STATEMENT"],
+        max_per_request=50000,
+        may_split=True,
+        kind="PERMANENT",
+    )
+    missing = plan_confirm(
+        amount=30000,
+        policies=[policy],
+        traces=["TX-1"],
+        account_id="DW-6207",
+        account_checked=True,
+        statement_id=None,
+        police_report_id=None,
+        approval_id=None,
+    )
+    assert missing.reason.startswith("Missing evidence")
+    plan = plan_confirm(
+        amount=30000,
+        policies=[policy],
+        traces=["TX-1"],
+        account_id="DW-6207",
+        account_checked=True,
+        statement_id="ST-2",
+        police_report_id=None,
+        approval_id=None,
+    )
+    assert plan.basis == "DW-C12"
+    assert "ST-2" in plan.evidence
+    assert "TX-1" in plan.evidence
+
+
 def test_a_second_freeze_is_refused_when_the_first_already_covers_the_money():
     policy = RulePolicyRow(
         run_id=None,

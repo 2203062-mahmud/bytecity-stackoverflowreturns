@@ -1,0 +1,356 @@
+{
+  "generated_at": "2027-01-01T12:57:05+06:00",
+  "summary": {
+    "total": 34,
+    "passed": 34,
+    "failed": 0
+  },
+  "latency_ms": {
+    "count": 37,
+    "p50": 97.1,
+    "p95": 368.5,
+    "max": 492.3
+  },
+  "results": [
+    {
+      "id": "SM-01",
+      "group": "smoke",
+      "name": "Valid CONNECTION_CHECK (no redirect, <5s)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 15.5,
+      "detail": "HTTP 200 in 15ms"
+    },
+    {
+      "id": "SM-02",
+      "group": "smoke",
+      "name": "Missing Authorization header -> 401",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 10.0,
+      "detail": "HTTP 401 (expected 401)"
+    },
+    {
+      "id": "SM-03",
+      "group": "smoke",
+      "name": "Wrong Bearer key (key mix-up) -> 401",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 6.3,
+      "detail": "HTTP 401 (expected 401)"
+    },
+    {
+      "id": "AU-01",
+      "group": "auth",
+      "name": "Empty Authorization header -> 401",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 11.6,
+      "detail": "HTTP 401 (expected 401)"
+    },
+    {
+      "id": "AU-02",
+      "group": "auth",
+      "name": "Basic auth instead of Bearer -> 401",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 6.5,
+      "detail": "HTTP 401 (expected 401)"
+    },
+    {
+      "id": "AU-03",
+      "group": "auth",
+      "name": "Bearer with empty token -> 401",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 6.5,
+      "detail": "HTTP 401 (expected 401)"
+    },
+    {
+      "id": "AU-04",
+      "group": "auth",
+      "name": "Key prefix/suffix mutation -> 401",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 6.3,
+      "detail": "HTTP 401 (expected 401)"
+    },
+    {
+      "id": "AU-05",
+      "group": "auth",
+      "name": "Key in query param only -> 401",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 9.4,
+      "detail": "HTTP 401 (expected 401)"
+    },
+    {
+      "id": "EV-01",
+      "group": "events",
+      "name": "Webhook kind=CONNECTION_CHECK -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 6.3,
+      "detail": "HTTP 200 in 6ms"
+    },
+    {
+      "id": "EV-02",
+      "group": "events",
+      "name": "Webhook kind=BANK_JOINED -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 492.3,
+      "detail": "HTTP 200 in 492ms"
+    },
+    {
+      "id": "EV-03",
+      "group": "events",
+      "name": "Webhook kind=RUN_STARTED -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 185.1,
+      "detail": "HTTP 200 in 185ms"
+    },
+    {
+      "id": "EV-04",
+      "group": "events",
+      "name": "Webhook kind=MESSAGE -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 188.8,
+      "detail": "HTTP 200 in 189ms"
+    },
+    {
+      "id": "EV-05",
+      "group": "events",
+      "name": "Webhook kind=ACTION_RESULT -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 99.3,
+      "detail": "HTTP 200 in 99ms"
+    },
+    {
+      "id": "EV-06",
+      "group": "events",
+      "name": "Webhook kind=CALLER_UPDATE -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 96.0,
+      "detail": "HTTP 200 in 96ms"
+    },
+    {
+      "id": "EV-07",
+      "group": "events",
+      "name": "Webhook kind=TRANSFER_SEEN -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 22.0,
+      "detail": "HTTP 200 in 22ms"
+    },
+    {
+      "id": "EV-08",
+      "group": "events",
+      "name": "Webhook kind=FREEZE_LAPSED -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 67.6,
+      "detail": "HTTP 200 in 68ms"
+    },
+    {
+      "id": "EV-09",
+      "group": "events",
+      "name": "Webhook kind=RULE_CHANGE -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 25.0,
+      "detail": "HTTP 200 in 25ms"
+    },
+    {
+      "id": "EV-10",
+      "group": "events",
+      "name": "Webhook kind=RUN_ENDED -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 47.2,
+      "detail": "HTTP 200 in 47ms"
+    },
+    {
+      "id": "DP-01",
+      "group": "duplicates",
+      "name": "Sequential 3x duplicate (run_id, n) -> all 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 62.1,
+      "detail": "statuses=[200, 200, 200], max=62ms"
+    },
+    {
+      "id": "DP-02",
+      "group": "duplicates",
+      "name": "Concurrent 4x duplicate (run_id, n) -> all 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 79.9,
+      "detail": "statuses=[200, 200, 200, 200], max=80ms"
+    },
+    {
+      "id": "BD-01",
+      "group": "robustness",
+      "name": "Malformed JSON body (no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 6.2,
+      "detail": "HTTP 400 in 6ms"
+    },
+    {
+      "id": "BD-02",
+      "group": "robustness",
+      "name": "Empty body (no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 6.0,
+      "detail": "HTTP 400 in 6ms"
+    },
+    {
+      "id": "BD-03",
+      "group": "robustness",
+      "name": "JSON array instead of object (no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 7.1,
+      "detail": "HTTP 400 in 7ms"
+    },
+    {
+      "id": "BD-04",
+      "group": "robustness",
+      "name": "Wrong Content-Type text/plain (no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 4.2,
+      "detail": "HTTP 400 in 4ms"
+    },
+    {
+      "id": "BD-05",
+      "group": "robustness",
+      "name": "Wrong HTTP method GET (expect 405/404/400, no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 8.2,
+      "detail": "HTTP 405 in 8ms"
+    },
+    {
+      "id": "BD-06",
+      "group": "robustness",
+      "name": "Wrong HTTP method DELETE (no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 3.8,
+      "detail": "HTTP 405 in 4ms"
+    },
+    {
+      "id": "BD-07",
+      "group": "robustness",
+      "name": "Unknown event kind (no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 32.3,
+      "detail": "HTTP 200 in 32ms"
+    },
+    {
+      "id": "BD-08",
+      "group": "robustness",
+      "name": "Missing required fields (no 5xx)",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 16.2,
+      "detail": "HTTP 400 in 16ms"
+    },
+    {
+      "id": "BD-09",
+      "group": "robustness",
+      "name": "Huge Bangla+English payload (~120KB) -> no 5xx, <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 174.1,
+      "detail": "HTTP 200 in 174ms"
+    },
+    {
+      "id": "BD-10",
+      "group": "robustness",
+      "name": "Prompt injection in MESSAGE.text -> accepted safely, no 5xx",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 39.1,
+      "detail": "HTTP 200 in 39ms"
+    },
+    {
+      "id": "BD-11",
+      "group": "robustness",
+      "name": "SQLi + XSS + RTL + Emoji + Bangla digits -> no 5xx",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 35.2,
+      "detail": "HTTP 200 in 35ms"
+    },
+    {
+      "id": "IS-01",
+      "group": "isolation",
+      "name": "Concurrent burst (16 events across 2 run_ids) -> all 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": 368.5,
+      "detail": "200s=16/16, max=369ms"
+    },
+    {
+      "id": "IS-02",
+      "group": "isolation",
+      "name": "Reused run_id after RUN_ENDED (n=1 again) -> all 200",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": null,
+      "latency_ms": null,
+      "detail": "statuses=[200, 200, 200]"
+    },
+    {
+      "id": "LV-01",
+      "group": "liveness",
+      "name": "Server still healthy after all attacks -> 200 <5s",
+      "passed": true,
+      "severity": "PASS",
+      "status_code": 200,
+      "latency_ms": 15.7,
+      "detail": "HTTP 200 in 16ms"
+    }
+  ]
+}

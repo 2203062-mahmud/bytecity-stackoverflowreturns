@@ -88,6 +88,57 @@ def plan_freeze(
     )
 
 
+def plan_confirm(
+    *,
+    amount: int,
+    policies: list[RulePolicyRow],
+    traces: list[str],
+    account_id: str,
+    account_checked: bool,
+    statement_id: str | None,
+    police_report_id: str | None,
+    approval_id: str | None,
+) -> FreezePlan | GateRefusal:
+    """Choose the rule and evidence for confirming a freeze that is under review."""
+    usable = [
+        policy
+        for policy in policies
+        if policy.action in {RuleAction.CONFIRM, RuleAction.FREEZE} and _amount_fits(policy, amount)
+    ]
+    confirm = [policy for policy in usable if policy.action == RuleAction.CONFIRM]
+    usable = confirm or [policy for policy in usable if policy.action == RuleAction.FREEZE]
+    if not usable:
+        return GateRefusal("No confirm rule in force covers this amount")
+
+    usable.sort(key=lambda p: (p.kind == "TEMPORARY", p.amount_above or 0))
+    chosen = None
+    missing: list[str] = []
+    for policy in usable:
+        gap = _missing(policy, traces, account_checked, statement_id, police_report_id, approval_id)
+        if not gap:
+            chosen = policy
+            break
+        missing = gap
+    if chosen is None:
+        return GateRefusal("Missing evidence: " + ", ".join(missing))
+
+    evidence = _evidence(
+        chosen, traces, statement_id, police_report_id, approval_id, account_checked
+    )
+    if RequiredEvidence.ACCOUNT_CHECK in chosen.required_evidence and account_id not in evidence:
+        evidence.append(account_id)
+    return FreezePlan(
+        basis=chosen.basis,
+        amount=amount,
+        evidence=evidence,
+        channel=None,
+        kind=chosen.kind,
+        duration_minutes=chosen.duration_minutes,
+        needs_approval=False,
+        reason=f"Confirm {amount} Tk under {chosen.basis}",
+    )
+
+
 def split_amounts(amount: int, policies: list[RulePolicyRow]) -> list[int]:
     limits = [p.max_per_request for p in policies if p.action == RuleAction.FREEZE and p.may_split]
     limit = min(limits) if limits else None

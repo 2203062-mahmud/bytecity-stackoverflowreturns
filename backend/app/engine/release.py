@@ -63,7 +63,14 @@ async def handle_release(services: Services, event, payload, understanding) -> N
     )
 
 
-async def resume_release(services: Services, case: Case, at: datetime, *, closing: bool) -> None:
+async def resume_release(
+    services: Services,
+    case: Case,
+    at: datetime,
+    *,
+    closing: bool,
+    notify_city: bool = True,
+) -> None:
     from sqlalchemy import select
 
     from app.db.models import Action
@@ -85,13 +92,13 @@ async def resume_release(services: Services, case: Case, at: datetime, *, closin
     if pending and not closing:
         return
     if released and (released.result or {}).get("status") == "ACCEPTED":
-        await _close(services, case, [], [], at)
+        await _close(services, case, [], [], at, notify_city=notify_city)
         return
     if case.statement_id:
         await handle_release_existing(services, case, at)
         return
     if closing:
-        await _close(services, case, [], [], at)
+        await _close(services, case, [], [], at, notify_city=notify_city)
 
 
 async def handle_release_existing(services: Services, case: Case, at: datetime) -> None:

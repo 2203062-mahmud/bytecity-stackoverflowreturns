@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 
@@ -76,7 +76,7 @@ class Dispatcher:
                 logger.exception("The worker of run %s failed and will continue", run_id)
                 await asyncio.sleep(1)
             try:
-                async with asyncio.timeout(IDLE_CHECK_SECONDS):
+                async with asyncio.timeout(await self._idle_timeout(run_id)):
                     await wake.wait()
                 catch_up = False
             except TimeoutError:
@@ -109,11 +109,24 @@ class Dispatcher:
             asked_for_gap = False
             await self._process(event)
 
+    async def _idle_timeout(self, run_id: uuid.UUID) -> float:
+        """Wake in time for the closing window, even when a city minute is only a second."""
+        async with self._services.sessions() as session:
+            run = await session.get_one(Run, run_id)
+        clock = city_clock(run)
+        if run.status != RunStatus.RUNNING or clock is None or run.ends_at is None:
+            return IDLE_CHECK_SECONDS
+        now = datetime.now(UTC)
+        window = run.ends_at - timedelta(minutes=5)
+        city_now = clock.now(now)
+        if city_now < window:
+            until_window = clock.real_seconds_until(window, now)
+            return min(IDLE_CHECK_SECONDS, max(until_window, 0.2))
+        minute = run.seconds_per_minute or 1.0
+        return min(IDLE_CHECK_SECONDS, max(minute, 0.5))
+
     async def _close_due_cases(self, run_id: uuid.UUID) -> None:
         """In the last 5 city minutes, close every case that is still open."""
-        from datetime import timedelta
-
-        from app.engine.clock import city_clock
         from app.engine.theft import continue_case
 
         async with self._services.sessions() as session:

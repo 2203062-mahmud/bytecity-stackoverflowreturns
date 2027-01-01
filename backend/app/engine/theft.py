@@ -40,7 +40,7 @@ from app.llm.contract import (
     Verdict,
 )
 from app.llm.fallback import FallbackLLMService
-from app.rules.gate import GateRefusal, plan_freeze, split_amounts
+from app.rules.gate import GateRefusal, plan_confirm, plan_freeze, split_amounts
 from app.rules.load import channels_for, policies_for
 
 logger = logging.getLogger(__name__)
@@ -145,6 +145,8 @@ async def handle_action_result(services: Services, event) -> None:
                 freeze.kind = "PERMANENT"
                 freeze.status = "ACTIVE"
                 freeze.expires_at = None
+                freeze.basis = action.body.get("basis") or freeze.basis
+                freeze.evidence = action.body.get("evidence") or freeze.evidence
         if action.type == "RELEASE_FREEZE" and result.get("status") == "ACCEPTED":
             freeze = await session.scalar(
                 select(Freeze).where(
@@ -164,7 +166,7 @@ async def handle_action_result(services: Services, event) -> None:
                     case_id=case.id,
                     city_freeze_id=result["freeze_id"],
                     account_id=action.body["account_id"],
-                    bank=action.body.get("bank") or "",
+                    bank=action.body.get("bank") or _bank_of(action.body["account_id"]),
                     amount=action.body["amount"],
                     basis=action.body["basis"],
                     kind=result.get("kind") or "PERMANENT",
@@ -300,13 +302,23 @@ async def _investigate(services: Services, case: Case, transfer: dict, at: datet
 
 
 async def continue_case(
-    services: Services, case_id: uuid.UUID, at: datetime, *, closing: bool = False
+    services: Services,
+    case_id: uuid.UUID,
+    at: datetime,
+    *,
+    closing: bool = False,
+    notify_city: bool = True,
 ) -> None:
-    await _continue(services, case_id, at, closing=closing)
+    await _continue(services, case_id, at, closing=closing, notify_city=notify_city)
 
 
 async def _continue(
-    services: Services, case_id: uuid.UUID, at: datetime, *, closing: bool = False
+    services: Services,
+    case_id: uuid.UUID,
+    at: datetime,
+    *,
+    closing: bool = False,
+    notify_city: bool = True,
 ) -> None:
     async with services.sessions() as session:
         case = await session.get_one(Case, case_id)
@@ -330,7 +342,9 @@ async def _continue(
     if release_case is not None:
         from app.engine.release import resume_release
 
-        await resume_release(services, release_case, at, closing=closing)
+        await resume_release(
+            services, release_case, at, closing=closing, notify_city=notify_city
+        )
         return
 
     clock = city_clock(run)
@@ -365,19 +379,31 @@ async def _continue(
         )
     await _confirm_ready_freezes(services, case, freezes, city_now)
     async with services.sessions() as session:
+        case = await session.get_one(Case, case_id)
+        run = await session.get_one(Run, case.run_id)
         freezes = list(await session.scalars(select(Freeze).where(Freeze.case_id == case_id)))
+        pending = await session.scalar(
+            select(func.count()).where(
+                Action.case_id == case_id,
+                Action.status.in_(["SENT", "UNKNOWN", "PENDING"]),
+                Action.type.in_(["REQUEST_FREEZE", "CONFIRM_FREEZE", "RELEASE_FREEZE", "ESCALATE"]),
+            )
+        )
     temporary = any(f.kind == "TEMPORARY" and f.status == "ACTIVE" for f in freezes)
+    under_review = any(f.status == "UNDER_REVIEW" for f in freezes)
     frozen_on = {}
     for freeze in freezes:
         if freeze.status == "ACTIVE":
             frozen_on[freeze.account_id] = frozen_on.get(freeze.account_id, 0) + freeze.amount
     moving = any(flow.left > frozen_on.get(flow.account_id, 0) for flow in flows)
     closing_window = bool(run.ends_at and city_now >= run.ends_at - timedelta(minutes=5))
-    if (pending or temporary) and not closing:
+    if pending and notify_city and run.status != "ENDED":
+        return
+    if (temporary or under_review) and not closing:
         return
     if moving and not closing_window and not closing:
         return
-    await _close(services, case, freezes, flows, at)
+    await _close(services, case, freezes, flows, at, notify_city=notify_city)
 
 
 async def _judge(services: Services, case: Case, flow: MoneyFlow) -> tuple[MoneyFlow, Judgement]:
@@ -721,7 +747,13 @@ async def _send_action(services: Services, case: Case, body: dict, priority: Pri
 
 
 async def _close(
-    services: Services, case: Case, freezes: list[Freeze], flows: list[MoneyFlow], at: datetime
+    services: Services,
+    case: Case,
+    freezes: list[Freeze],
+    flows: list[MoneyFlow],
+    at: datetime,
+    *,
+    notify_city: bool = True,
 ) -> None:
     permanent = sum(f.amount for f in freezes if f.kind == "PERMANENT" and f.status == "ACTIVE")
     stolen = case.amount_stolen
@@ -772,23 +804,24 @@ async def _close(
         customer_accounts=list(case.customer_accounts or []),
         owner=owner,
     )
-    city_run = await _city_run(services, case.run_id)
-    try:
-        await services.city.close_case(
-            city_run,
-            case.city_case_id,
-            {
-                "outcome": outcome,
-                "message_to_caller": caller_message,
-                "report_to_bank": texts.report_to_bank,
-                "evidence": evidence,
-            },
-        )
-    except CityError as error:
-        if error.code not in {"RUN_FINISHED", "CASE_CLOSED"}:
-            logger.warning("Could not close %s: %s", case.city_case_id, error)
-            return
-        logger.warning("City would not close %s: %s", case.city_case_id, error)
+    if notify_city:
+        city_run = await _city_run(services, case.run_id)
+        try:
+            await services.city.close_case(
+                city_run,
+                case.city_case_id,
+                {
+                    "outcome": outcome,
+                    "message_to_caller": caller_message,
+                    "report_to_bank": texts.report_to_bank,
+                    "evidence": evidence,
+                },
+            )
+        except CityError as error:
+            if error.code not in {"RUN_FINISHED", "CASE_CLOSED"}:
+                logger.warning("Could not close %s: %s", case.city_case_id, error)
+                return
+            logger.warning("City would not close %s: %s", case.city_case_id, error)
     async with services.sessions.begin() as session:
         stored = await session.get_one(Case, case.id)
         stored.state = "CLOSED"
@@ -929,20 +962,19 @@ async def _covered_amount(services, case_id, account_id) -> int:
 
 
 async def _confirm_ready_freezes(services, case, freezes, city_now) -> None:
+    async with services.sessions() as session:
+        case = await session.get_one(Case, case.id)
     for freeze in freezes:
-        if freeze.kind != "TEMPORARY" or freeze.status not in {"ACTIVE", "UNDER_REVIEW"}:
+        if freeze.status == "UNDER_REVIEW":
+            await _confirm_under_review(services, case, freeze)
             continue
-        async with services.sessions() as session:
-            already = await session.scalar(
-                select(Action).where(
-                    Action.case_id == case.id,
-                    Action.type == "CONFIRM_FREEZE",
-                    Action.status.in_(["SENT", "DONE", "PENDING"]),
-                )
-            )
-        if already and already.body.get("freeze_id") == freeze.city_freeze_id:
+        if freeze.kind != "TEMPORARY" or freeze.status != "ACTIVE":
             continue
-        policies = await policies_for(services, case.run_id, freeze.bank or case.caller_bank)
+        if await _confirm_already_sent(services, case.id, freeze.city_freeze_id):
+            continue
+        policies = await policies_for(
+            services, case.run_id, freeze.bank or _bank_of(freeze.account_id) or case.caller_bank
+        )
         confirm = next((p for p in policies if p.action == "CONFIRM"), None)
         evidence = list(freeze.evidence)
         if case.police_report_id and case.police_report_id not in evidence:
@@ -975,6 +1007,79 @@ async def _confirm_ready_freezes(services, case, freezes, city_now) -> None:
             },
             Priority.FREEZE,
         )
+
+
+async def _confirm_under_review(services, case: Case, freeze: Freeze) -> None:
+    """A rule change put this freeze under review. Confirm it under the rule now in force."""
+    bank = freeze.bank or _bank_of(freeze.account_id) or case.caller_bank
+    policies = await policies_for(services, case.run_id, bank)
+    traces = [item for item in freeze.evidence if str(item).startswith("TX-")]
+    plan = plan_confirm(
+        amount=freeze.amount,
+        policies=policies,
+        traces=traces,
+        account_id=freeze.account_id,
+        account_checked=True,
+        statement_id=case.statement_id,
+        police_report_id=case.police_report_id,
+        approval_id=None,
+    )
+    if isinstance(plan, GateRefusal):
+        if "STATEMENT" in plan.reason and not case.statement_id:
+            await _ask(services, case, "HOW_IT_HAPPENED")
+        if "POLICE_REPORT" in plan.reason and not case.asked_police:
+            await _ask(services, case, "POLICE_REPORT")
+        logger.warning(
+            "Could not confirm freeze %s under the new rule: %s",
+            freeze.city_freeze_id,
+            plan.reason,
+        )
+        return
+    if await _confirm_already_sent(services, case.id, freeze.city_freeze_id, basis=plan.basis):
+        return
+    await _send_action(
+        services,
+        case,
+        {
+            "type": "CONFIRM_FREEZE",
+            "freeze_id": freeze.city_freeze_id,
+            "basis": plan.basis,
+            "evidence": plan.evidence,
+        },
+        Priority.FREEZE,
+    )
+
+
+async def _confirm_already_sent(
+    services, case_id, freeze_id: str, *, basis: str | None = None
+) -> bool:
+    async with services.sessions() as session:
+        rows = (
+            await session.scalars(
+                select(Action).where(
+                    Action.case_id == case_id,
+                    Action.type == "CONFIRM_FREEZE",
+                    Action.status.in_(["SENT", "DONE", "PENDING", "UNKNOWN"]),
+                )
+            )
+        ).all()
+    for row in rows:
+        if row.body.get("freeze_id") != freeze_id:
+            continue
+        if basis and row.body.get("basis") != basis:
+            continue
+        if row.status == "DONE" and (row.result or {}).get("status") != "ACCEPTED":
+            continue
+        return True
+    return False
+
+
+def _bank_of(account_id: str | None) -> str:
+    if not account_id:
+        return ""
+    return {"BC": "BCB", "DW": "DOEL", "NB": "NEON", "OH": "OHB", "SK": "SKY"}.get(
+        account_id[:2], ""
+    )
 
 
 async def handle_rule_change(services: Services, event) -> None:
