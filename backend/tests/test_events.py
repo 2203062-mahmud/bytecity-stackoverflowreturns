@@ -65,6 +65,7 @@ def settings(database: Database) -> Settings:
         city_url="http://city",
         city_key="city-key",
         database_url=url.replace("postgresql+asyncpg", "postgresql"),
+        llm_api_key="",  # Tests never pay for a model.
     )
 
 

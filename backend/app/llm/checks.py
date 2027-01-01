@@ -8,6 +8,7 @@ from app.llm.contract import (
     Answer,
     CallerAnswerInput,
     CallerAnswerReading,
+    ChannelRule,
     CheckedClaim,
     ClaimStatus,
     CompiledDocument,
@@ -19,6 +20,7 @@ from app.llm.contract import (
     MessageInput,
     MessageUnderstanding,
     QuestionInput,
+    RulePolicy,
     Verdict,
 )
 
@@ -97,26 +99,62 @@ def check_answer(answer: Answer, question: QuestionInput) -> Answer:
 
 
 def check_rules(compiled: CompiledDocument, document: DocumentInput) -> CompiledDocument:
-    """Cite the right document, and mark every amount that the text doesn't contain in digits."""
+    """Keep the rules that stand on this document, and point out what looks doubtful."""
+    doubts = list(compiled.unsure_about)
+    policies = []
+    for rule in compiled.policies:
+        problem = _why_not_a_rule(rule, document)
+        if problem:
+            doubts.append(f"Left out a {rule.action} rule in section {rule.section}: {problem}")
+        else:
+            policies.append(_tidy_rule(rule, document))
+    return compiled.model_copy(
+        update={
+            "document_id": document.id,
+            "policies": policies,
+            "channel_rules": [_in_city_time(rule) for rule in compiled.channel_rules],
+            "unsure_about": doubts + _amounts_not_written(policies, document),
+        }
+    )
+
+
+def _why_not_a_rule(rule: RulePolicy, document: DocumentInput) -> str | None:
+    if not rule.required_evidence:
+        return "it names no evidence"
+    if not mentions(rule.basis, document.id):
+        return f"it belongs to {rule.basis}"
+    return None
+
+
+def _tidy_rule(rule: RulePolicy, document: DocumentInput) -> RulePolicy:
+    """Models sometimes give one limit twice: for a request, and as an amount band."""
+    changes: dict[str, str | None] = {"basis": document.id}
+    if rule.max_per_request is not None and rule.max_per_request == rule.amount_up_to:
+        changes["amount_up_to" if rule.may_split else "max_per_request"] = None
+    return rule.model_copy(update=changes)
+
+
+def _amounts_not_written(policies: list[RulePolicy], document: DocumentInput) -> list[str]:
     amounts = {
         amount
-        for rule in compiled.policies
+        for rule in policies
         for amount in (rule.amount_above, rule.amount_up_to, rule.max_per_request)
         if amount is not None
     }
     written = ids_and_numbers(document.text)
-    doubts = [
+    return [
         f"{amount} Tk is not written in digits in the document"
         for amount in sorted(amounts)
         if str(amount) not in written
     ]
-    return compiled.model_copy(
+
+
+def _in_city_time(rule: ChannelRule) -> ChannelRule:
+    """Documents give city time. Some models add a time zone that isn't there."""
+    return rule.model_copy(
         update={
-            "document_id": document.id,
-            "policies": [
-                rule.model_copy(update={"basis": document.id}) for rule in compiled.policies
-            ],
-            "unsure_about": [*compiled.unsure_about, *doubts],
+            "from_time": rule.from_time.replace(tzinfo=None),
+            "until_time": rule.until_time.replace(tzinfo=None),
         }
     )
 

@@ -29,7 +29,6 @@ from app.investigate.signals import (
     signals_for,
     suspicious_count,
 )
-from app.llm import create_llm_service
 from app.llm.contract import (
     ClosingInput,
     Intent,
@@ -53,7 +52,7 @@ THEFT_STORIES = {
 
 async def handle_message(services: Services, event) -> None:
     payload = event.payload
-    understanding = await _understand(payload)
+    understanding = await _understand(services, payload)
     transfer = None
     if payload.get("transfer_ref"):
         transfer = await _transfer(
@@ -517,8 +516,7 @@ async def _open_case(services, event, payload, understanding, transfer) -> Case:
     return case
 
 
-async def _understand(payload: dict):
-    llm = create_llm_service()
+async def _understand(services: Services, payload: dict):
     message = MessageInput(
         text=payload["text"],
         bank=payload["bank"],
@@ -527,7 +525,7 @@ async def _understand(payload: dict):
         sent_at=datetime.fromisoformat(payload["at"]),
     )
     try:
-        return (await llm.understand_message(message)).output
+        return (await services.llm.understand_message(message)).output
     except LLMUnavailableError:
         return (await FallbackLLMService().understand_message(message)).output
 
@@ -644,10 +642,9 @@ async def _close(
     else:
         outcome = "REJECTED"
     language = case.language if case.language in set(Language) else Language.ENGLISH
-    llm = create_llm_service()
     try:
         texts = (
-            await llm.write_closing(
+            await services.llm.write_closing(
                 ClosingInput(
                     language=language,
                     outcome=outcome,

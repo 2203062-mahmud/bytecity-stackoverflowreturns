@@ -19,6 +19,7 @@ Write the closing report of a fraud case for bank staff.
 
 - Write 2 to 4 factual English sentences.
 - Use only the facts in the data. Say what is unknown.
+- caller_facts and next_steps speak to the customer. Write about "the customer", never "you".
 - Copy every amount, time and id exactly, in digits.
 """
 

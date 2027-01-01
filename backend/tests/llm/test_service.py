@@ -1,6 +1,6 @@
 """What we keep from the models' answers, and what we refuse."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import httpx
 import pytest
@@ -13,6 +13,7 @@ from app.llm.contract import (
     BankRecord,
     CallerAnswerInput,
     CallerAnswerReading,
+    ChannelRule,
     CheckedClaim,
     ClaimStatus,
     ClosingInput,
@@ -284,21 +285,52 @@ def document(text: str) -> DocumentInput:
     )
 
 
-async def test_rules_cite_their_own_document_and_mark_amounts_that_are_not_in_it():
-    rule = RulePolicy(
-        action=RuleAction.FREEZE,
-        section="1",
-        basis="FC-99",
-        required_evidence=[RequiredEvidence.TRACE],
-        amount_up_to=50000,
-        max_per_request=70000,
-    )
-    compiled = CompiledDocument(document_id="FC-99", policies=[rule])
+async def compile_one(rule: RulePolicy, text: str) -> CompiledDocument:
+    compiled = CompiledDocument(document_id="XX-M01", policies=[rule])
     router = FakeOpenRouter({FAST: [chat_answer(compiled)]})
-    result = await router.service().compile_document(document("সর্বোচ্চ ৫০,০০০ টাকা"))
-    assert result.output.document_id == "XX-M01"
-    assert result.output.policies[0].basis == "XX-M01"
-    assert result.output.unsure_about == ["70000 Tk is not written in digits in the document"]
+    return (await router.service().compile_document(document(text))).output
+
+
+def freeze_rule(**details) -> RulePolicy:
+    values = {"basis": "XX-M01", "required_evidence": [RequiredEvidence.TRACE], **details}
+    return RulePolicy(action=RuleAction.FREEZE, section="1", **values)
+
+
+async def test_an_amount_that_the_document_does_not_contain_is_pointed_out():
+    rule = freeze_rule(amount_up_to=50000, max_per_request=70000)
+    output = await compile_one(rule, "সর্বোচ্চ ৫০,০০০ টাকা")
+    assert output.policies == [rule]
+    assert output.unsure_about == ["70000 Tk is not written in digits in the document"]
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [freeze_rule(required_evidence=[]), freeze_rule(basis="XX-M02")],
+    ids=["names no evidence", "belongs to another document"],
+)
+async def test_a_rule_that_does_not_stand_on_this_document_is_left_out(rule):
+    output = await compile_one(rule, "Release mistakes quickly.")
+    assert output.policies == []
+    assert output.unsure_about
+
+
+@pytest.mark.parametrize(
+    ("may_split", "up_to", "per_request"), [(True, None, 50000), (False, 50000, None)]
+)
+async def test_a_limit_given_twice_is_kept_once(may_split, up_to, per_request):
+    rule = freeze_rule(amount_up_to=50000, max_per_request=50000, may_split=may_split)
+    [kept] = (await compile_one(rule, "Up to 50,000 Tk")).policies
+    assert (kept.amount_up_to, kept.max_per_request) == (up_to, per_request)
+
+
+async def test_channel_times_are_city_times_without_a_time_zone():
+    rule = {"channel": "LATE", "section": "1"}
+    rule |= {"from_time": "22:00:00Z", "until_time": "05:00:00Z"}
+    compiled = CompiledDocument(document_id="XX-M01", channel_rules=[ChannelRule(**rule)])
+    router = FakeOpenRouter({FAST: [chat_answer(compiled)]})
+    output = (await router.service().compile_document(document("From 10 PM to 5 AM"))).output
+    assert output.channel_rules[0].from_time == time(22, 0)
+    assert output.channel_rules[0].until_time == time(5, 0)
 
 
 async def test_a_document_without_text_costs_nothing():

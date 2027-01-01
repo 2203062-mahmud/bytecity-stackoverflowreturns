@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.city.client import CityClient
 from app.db.models import Event, Run, RunBank, RunStatus
 from app.db.session import Sessions
+from app.llm.contract import LLMService
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ class Services:
 
     sessions: Sessions
     city: CityClient
+    llm: LLMService
 
 
 type Handler = Callable[[Services, Event], Awaitable[None]]
