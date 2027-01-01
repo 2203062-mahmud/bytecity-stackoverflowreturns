@@ -1,7 +1,7 @@
 # Golden Hour · StackoverflowReturns
 
 An AI service that Byte City's banks share to trace and freeze stolen money before it is cashed out.
-The full brief is in [problemset.md](problemset.md).
+The full brief is in [problemset/problemset.md](problemset/problemset.md), and our plan is in [proposed_architecture.md](proposed_architecture.md).
 
 ## Layout
 
