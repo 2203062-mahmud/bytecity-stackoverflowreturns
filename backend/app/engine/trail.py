@@ -5,7 +5,7 @@ from collections import Counter
 
 from sqlalchemy import delete, select
 
-from app.db.models import Case, MoneyFlow, SeenTransfer
+from app.db.models import Case, Freeze, MoneyFlow, SeenTransfer
 from app.engine.handlers import Services
 from app.engine.lookups import city_run_of, look_up_transfers
 from app.investigate.ledger import Holding, Hop, trace
@@ -43,10 +43,11 @@ async def _follow(services: Services, case: Case, thefts: list[SeenTransfer]) ->
     """Trace the money, looking up only the accounts that stolen money reached."""
     city_run = await city_run_of(services, case.run_id)
     claimed = await _claimed_by_other_cases(services, case)
+    frozen = await _frozen_by_this_case(services, case)
     starts = [Hop(t.ref, t.at, t.amount, t.amount, t.to_account, t.to_bank) for t in thefts]
     outgoing: dict[str, list[dict]] = {}
     while True:
-        holdings = trace(starts, outgoing, claimed)
+        holdings = trace(starts, outgoing, claimed, frozen)
         unread = [account for account in holdings if account not in outgoing]
         if not unread:
             return holdings
@@ -55,6 +56,20 @@ async def _follow(services: Services, case: Case, thefts: list[SeenTransfer]) ->
         )
         for account, rows in zip(unread, found, strict=True):
             outgoing[account] = sorted(rows, key=lambda t: t["at"])
+
+
+async def _frozen_by_this_case(services: Services, case: Case) -> Counter[str]:
+    """What the banks hold for this case in each account."""
+    async with services.sessions() as session:
+        freezes = await session.scalars(
+            select(Freeze).where(
+                Freeze.case_id == case.id, Freeze.status.in_(["ACTIVE", "UNDER_REVIEW"])
+            )
+        )
+        frozen: Counter[str] = Counter()
+        for freeze in freezes:
+            frozen[freeze.account_id] += freeze.amount
+        return frozen
 
 
 async def _claimed_by_other_cases(services: Services, case: Case) -> Counter[str]:

@@ -56,3 +56,11 @@ def test_two_victims_do_not_both_lose_the_same_money():
     gone = {"NB-2": [out("TX-2", "22:53", 20000, "CASH")]}
     assert trace([THEFT], gone)["NB-2"].left_here == 0
     assert trace([THEFT], gone, claimed={"TX-2": 20000})["NB-2"].left_here == 20000
+
+
+def test_frozen_money_does_not_leave_with_a_later_payment():
+    """The owner pays 20,000 of other money. Following it would freeze an innocent account."""
+    paid = {"NB-2": [out("TX-2", "23:20", 20000, "DW-1")]}
+    holdings = trace([THEFT], paid, frozen={"NB-2": 20000})
+    assert holdings["NB-2"].left_here == 20000
+    assert "DW-1" not in holdings

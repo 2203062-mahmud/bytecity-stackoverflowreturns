@@ -34,6 +34,9 @@ async def _change_freeze(session: AsyncSession, action: Action) -> None:
     if freeze is None:  # An earlier shift's freeze. We may release it, but don't store it.
         return
     if action.type == "RELEASE_FREEZE":
+        if freeze.status != "RELEASED":
+            case = await session.get_one(Case, freeze.case_id)
+            case.amount_frozen = max(case.amount_frozen - freeze.amount, 0)
         freeze.status = "RELEASED"
         return
     freeze.kind = "PERMANENT"
