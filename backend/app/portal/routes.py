@@ -960,7 +960,7 @@ async def _failures(request: Request, run_id: str | None, kind: str | None) -> l
         items.append(
             {
                 "id": str(action.id),
-                "at": _city_time(run, action.created_at).isoformat(),
+                "at": _in_city(action.created_at),
                 "type": "BANK_TIMEOUT" if status == "UNKNOWN" else "ACTION_REJECTED",
                 "bank": _bank_of(body.get("account_id")) or freeze_banks.get(body.get("freeze_id")),
                 "case_id": str(action.case_id),
@@ -1047,7 +1047,7 @@ async def _linked_count(session, case: Case) -> int:
 
 
 async def _timeline(session, case: Case, view: str, bank: str | None) -> list[dict]:
-    """Every step in city time. Decisions and actions are stored with their real time."""
+    """Every step in city time. Only decisions are stored with their real time."""
     run = await session.get_one(Run, case.run_id)
     items: list[dict] = []
     if view != "TRAIL_BANK":
@@ -1090,7 +1090,7 @@ async def _timeline(session, case: Case, view: str, bank: str | None) -> list[di
         )
         items.append(
             _step(
-                _city_time(run, action.created_at),
+                action.created_at,
                 "ACTION",
                 _action_title(action),
                 {"action_type": action.type, "account": _visible(account, view, bank)},
