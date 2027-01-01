@@ -929,7 +929,8 @@ async def _close(
         stored = await session.get_one(Case, case.id)
         stored.state = "CLOSED"
         stored.outcome = outcome
-        stored.closed_at = at
+        clock = city_clock(await session.get_one(Run, case.run_id))
+        stored.closed_at = clock.now(datetime.now(UTC)) if clock else at
         stored.amount_frozen = permanent
         stored.message_to_caller = caller_message
         stored.report_to_bank = texts.report_to_bank

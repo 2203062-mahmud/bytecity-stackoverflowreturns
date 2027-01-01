@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from app.city.errors import CityError, OutcomeUnknownError
-from app.db.models import Document, Event, Notice
+from app.db.models import Document, Event, Notice, Run
 from app.engine.dispatcher import HANDLERS, Dispatcher
 from app.engine.questions import answer_from_documents
 from app.engine.recover import recover_run
@@ -41,6 +41,28 @@ async def test_a_case_shows_its_freezes_as_the_list_of_freezes_does(world, datab
         assert freeze["needs"] == ["POLICE_REPORT"]
         assert freeze["expires_at"]
         assert (await portal.read("/freezes"))["items"] == [freeze]
+
+
+async def test_the_timeline_runs_in_city_time_from_the_message_to_the_close(world, database):
+    await world.writes("My money was stolen", "BC-1001", ref="TX-1")
+    await world.answers("REQUEST_FREEZE", {"status": "ACCEPTED", "freeze_id": "FZ-1"})
+    async with database.sessions.begin() as session:  # A later event corrects the clock.
+        run = await session.get_one(Run, world.run_id)
+        run.clock_at += timedelta(seconds=30)
+    [case] = await world.cases()
+    async with open_portal(database) as portal:
+        await portal.sign_in("ADMIN")
+        steps = (await portal.read(f"/cases/{case.id}/timeline"))["items"]
+        detail = await portal.read(f"/cases/{case.id}")
+    kinds = [step["type"] for step in steps]
+    assert (kinds[0], kinds[-1]) == ("MESSAGE", "CLOSE")
+    assert {"ACTION", "DECISION"} <= set(kinds)
+    assert [step["seq"] for step in steps] == list(range(1, len(steps) + 1))
+    for step in steps:
+        assert step["at"].endswith("+06:00")
+        assert abs(datetime.fromisoformat(step["at"]) - NOW) < timedelta(minutes=5)
+    decided = {step["decision_id"]: step["at"] for step in steps if step["decision_id"]}
+    assert {one["decision_id"]: one["at"] for one in detail["decisions"]} == decided
 
 
 async def test_the_overview_counts_unsure_cases_and_cash(world, database):

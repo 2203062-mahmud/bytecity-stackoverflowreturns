@@ -492,7 +492,7 @@ async def one_case(case_id: str, request: Request) -> dict:
     body["decisions"] = [
         {
             "decision_id": str(d.id),
-            "at": d.at.isoformat(),
+            "at": _city_time(run, d.at).isoformat(),
             "type": d.type,
             "account": d.account_id,
             "bank": _bank_of(d.account_id),
@@ -995,6 +995,8 @@ async def _linked_count(session, case: Case) -> int:
 
 
 async def _timeline(session, case: Case, view: str, bank: str | None) -> list[dict]:
+    """Every step in city time. Decisions and actions are stored with their real time."""
+    run = await session.get_one(Run, case.run_id)
     items: list[dict] = []
     if view != "TRAIL_BANK":
         messages = list(
@@ -1018,7 +1020,7 @@ async def _timeline(session, case: Case, view: str, bank: str | None) -> list[di
         title = decision.reason if view != "TRAIL_BANK" else "Decision on this bank's account"
         items.append(
             _step(
-                decision.at,
+                _city_time(run, decision.at),
                 "DECISION",
                 title,
                 {"account": decision.account_id, "basis": decision.basis},
@@ -1036,7 +1038,7 @@ async def _timeline(session, case: Case, view: str, bank: str | None) -> list[di
         )
         items.append(
             _step(
-                action.created_at,
+                _city_time(run, action.created_at),
                 "ACTION",
                 action.type,
                 {"action_type": action.type, "account": account},
@@ -1044,18 +1046,23 @@ async def _timeline(session, case: Case, view: str, bank: str | None) -> list[di
                 status=status,
             )
         )
-    if case.closed_at:
-        items.append(
-            _step(case.closed_at, "CLOSE", case.outcome or "CLOSED", None, result=case.outcome)
-        )
     items.sort(key=lambda item: item["at"])
+    if case.closed_at:
+        close = _step(case.closed_at, "CLOSE", case.outcome or "CLOSED", None, result=case.outcome)
+        # The clock may have moved some seconds since. A rule change can add later steps.
+        latest = _in_city(case.closed_at + timedelta(minutes=1))
+        items.insert(sum(1 for item in items if item["at"] <= latest), close)
     for index, item in enumerate(items, start=1):
         item["seq"] = index
     return items
 
 
+def _in_city(at: datetime) -> str:
+    return at.astimezone(CITY_TIME).isoformat()
+
+
 def _step(at, kind, title, detail, *, result=None, status="DONE", decision_id=None) -> dict:
-    stamp = at.isoformat()
+    stamp = _in_city(at)
     return {
         "seq": 0,
         "at": stamp,
