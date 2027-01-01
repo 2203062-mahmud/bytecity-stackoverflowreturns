@@ -35,7 +35,7 @@ const clock = computed(() => {
   if (!data || !run) return null
   const { state, progress, minutesLeft } = clockOf({ ...run, status: data.status }, data.city_now)
   const isOver = state === 'over'
-  return { run: run.city_run_id, isOver, sunk: isOver ? 1 : Math.min(0.95, progress), minutes: minutesLeft, endsAt: run.ends_at }
+  return { run: run.city_run_id, isOver, isWaiting: state === 'before', sunk: isOver ? 1 : Math.min(0.95, progress), minutes: minutesLeft, endsAt: run.ends_at }
 })
 
 /** The overview knows what is frozen and what is gone, but not how much of the rest is at honest shops. */
@@ -94,8 +94,8 @@ const most = (values: number[]) => Math.max(1, ...values)
                 <MoneyLine v-if="data.money.stolen" :parts="partsOf(data)" />
                 <p v-else class="muted">The money line appears here when the AI traces stolen money.</p>
                 <p v-if="clock" class="clock">
-                  <strong>{{ clock.isOver ? `Run ${clock.run} is over` : `${clock.minutes} min left` }}</strong>
-                  {{ clock.isOver ? `It ended at ${timeOnly(clock.endsAt)}` : `The run ends at ${timeOnly(clock.endsAt)}` }}
+                  <strong>{{ clock.isOver ? `Run ${clock.run} is over` : clock.isWaiting ? 'Not started' : `${clock.minutes} min left` }}</strong>
+                  {{ clock.isOver ? (clock.endsAt ? `It ended at ${timeOnly(clock.endsAt)}` : '') : clock.isWaiting ? 'The clock starts with the run' : `The run ends at ${timeOnly(clock.endsAt)}` }}
                 </p>
               </div>
             </div>

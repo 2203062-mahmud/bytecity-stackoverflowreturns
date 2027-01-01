@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import DataState from '@/components/DataState.vue'
+import BankMarks from '@/components/BankMarks.vue'
+import type { Column } from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import FilterBar from '@/components/FilterBar.vue'
 import FilterSelect from '@/components/FilterSelect.vue'
-import FilterTabs from '@/components/FilterTabs.vue'
-import ListPager from '@/components/ListPager.vue'
-import ListSkeleton from '@/components/ListSkeleton.vue'
 import MoneyBar from '@/components/MoneyBar.vue'
 import PageBand from '@/components/PageBand.vue'
 import StatusText from '@/components/StatusText.vue'
+import TableCard from '@/components/TableCard.vue'
 import { useCases } from '@/composables/useCases'
 import { useListQuery } from '@/composables/useListQuery'
 import { usePanel } from '@/composables/usePanel'
 import type { CaseFilters } from '@/lib/api'
-import { ATTENTION, BANK_NAMES, CASE_KIND, CASE_STATE, CASE_STATE_FILTER, OUTCOME, labelOf, type Label } from '@/lib/domain'
-import { count, dateTime, taka } from '@/lib/format'
+import { ATTENTION, BANK_OPTIONS, CASE_KIND, CASE_STATE, CASE_STATE_FILTER, OUTCOME, labelOf } from '@/lib/domain'
+import { count, dayOnly, taka, timeOnly } from '@/lib/format'
 import { frozenShare } from '@/lib/moneyLine'
 import type { CaseSummary } from '@/lib/types'
 
@@ -23,105 +23,58 @@ const { isAdmin, casePath } = usePanel()
 const { filters, params, setFilter, setOffset } = useListQuery<CaseFilters>(['state', 'attention', 'outcome', 'bank'])
 const cases = useCases(params)
 const router = useRouter()
-
 const isFiltered = computed(() => Object.keys(filters.value).length > 0)
-const note = computed(() => {
-  const total = cases.data?.total
-  if (total === undefined) return '\u00a0'
-  return `${count(total)} ${total === 1 ? 'case' : 'cases'} ${isFiltered.value ? 'match your filters' : 'in this run'}`
-})
-const bankOptions: Record<string, Label> = Object.fromEntries(
-  Object.entries(BANK_NAMES).map(([id, text]) => [id, { text, tone: 'muted' }]),
-)
-const namesOf = (item: CaseSummary) => item.banks_involved.map((bank) => BANK_NAMES[bank]).join(', ')
+const clear = () => router.replace({ query: {} })
+
+const COLUMNS: Column[] = [
+  { key: 'case', label: 'Case', narrow: 'title' },
+  { key: 'attention', label: 'Needs attention', width: '30%', narrow: 'line' },
+  { key: 'state', label: 'State', narrow: 'corner' },
+  { key: 'money', label: 'Money frozen', width: '18%', narrow: 'line' },
+  { key: 'banks', label: 'Banks' },
+  { key: 'opened', label: 'Opened', align: 'end' },
+]
+const linkOf = (item: CaseSummary) => ({ to: casePath(item.case_id), text: `Open case ${item.city_case_id}` })
 </script>
 
 <template>
-  <div>
-    <PageBand title="Cases" :note="note">
-      <template #tools>
-        <FilterTabs name="Attention" :options="ATTENTION" :value="filters.attention" @change="setFilter('attention', $event)" />
-        <div class="selects">
+  <div class="on-board">
+    <PageBand title="Cases" note="Every report the AI works on, and where its money stands." lap />
+    <TableCard label="Cases" :resource="cases" :columns="COLUMNS" :row-key="(item) => item.case_id" :row-link="linkOf" :noun="['case', 'cases']" @move="setOffset">
+      <template #filters>
+        <FilterBar :is-filtered="isFiltered" @clear="clear">
+          <FilterSelect name="Attention" :options="ATTENTION" :value="filters.attention" @change="setFilter('attention', $event)" />
           <FilterSelect name="State" :options="CASE_STATE_FILTER" :value="filters.state" @change="setFilter('state', $event)" />
           <FilterSelect name="Outcome" :options="OUTCOME" :value="filters.outcome" @change="setFilter('outcome', $event)" />
-          <FilterSelect v-if="isAdmin" name="Bank" :options="bankOptions" :value="filters.bank" @change="setFilter('bank', $event)" />
-          <button v-if="isFiltered" type="button" class="quiet" @click="router.replace({ query: {} })">Clear filters</button>
-        </div>
+          <FilterSelect v-if="isAdmin" name="Bank" :options="BANK_OPTIONS" :value="filters.bank" @change="setFilter('bank', $event)" />
+        </FilterBar>
       </template>
-    </PageBand>
-    <DataState :resource="cases" edge :is-empty="(page) => page.total === 0">
-      <template #loading><ListSkeleton /></template>
       <template #empty>
-        <EmptyState v-if="isFiltered" title="No case matches your filters" text="Try fewer filters, or another run.">
-          <button type="button" @click="router.replace({ query: {} })">Clear filters</button>
-        </EmptyState>
+        <EmptyState v-if="isFiltered" title="No case matches your filters" text="Try fewer filters, or another run." />
         <EmptyState v-else title="No cases yet" text="A case appears here as soon as a customer writes about stolen or frozen money." />
       </template>
-      <template #default="{ data }">
-        <table class="sheet" role="table">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader">Case</th><th role="columnheader">Needs attention</th><th role="columnheader">State</th>
-              <th role="columnheader">Money</th><th role="columnheader">Banks</th><th role="columnheader" class="number">Opened</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            <tr v-for="item in data.items" :key="item.case_id" role="row">
-              <td role="cell" class="id">
-                <RouterLink class="row-link" :to="casePath(item.case_id)">{{ item.city_case_id }}</RouterLink>
-                <p class="muted">{{ labelOf(CASE_KIND, item.kind).text }}</p>
-              </td>
-              <td role="cell" class="why">
-                <StatusText v-for="flag in item.attention" :key="flag" class="flag" :labels="ATTENTION" :value="flag" />
-                <p v-if="item.attention_reason">{{ item.attention_reason }}</p>
-                <span v-else-if="!item.attention.length" class="muted">Nothing</span>
-              </td>
-              <td role="cell" class="state">
-                <StatusText v-if="item.outcome" :labels="OUTCOME" :value="item.outcome" />
-                <StatusText v-else :labels="CASE_STATE" :value="item.state" />
-                <p class="on-tablet muted">{{ namesOf(item) }}</p>
-              </td>
-              <td role="cell" class="money">
-                <template v-if="item.amount_stolen > 0">
-                  <p><strong>{{ count(item.amount_frozen) }}</strong> of {{ taka(item.amount_stolen) }} frozen</p>
-                  <MoneyBar :parts="frozenShare(item)" />
-                </template>
-                <span v-else class="muted">No stolen money found</span>
-              </td>
-              <td role="cell" class="banks">{{ namesOf(item) }}</td>
-              <td role="cell" class="number opened muted">{{ dateTime(item.opened_at) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <ListPager v-bind="{ total: data.total, limit: data.limit, offset: data.offset }" @move="setOffset" />
+
+      <template #cell-case="{ row }"><strong class="id">{{ row.city_case_id }}</strong><p class="muted">{{ labelOf(CASE_KIND, row.kind).text }}</p></template>
+      <template #cell-attention="{ row }">
+        <template v-if="row.attention.length || row.attention_reason">
+          <StatusText v-for="flag in row.attention" :key="flag" class="flag" :labels="ATTENTION" :value="flag" />
+          <p class="reason">{{ row.attention_reason }}</p>
+        </template>
       </template>
-    </DataState>
+      <template #cell-state="{ row }"><StatusText v-if="row.outcome" chip :labels="OUTCOME" :value="row.outcome" /><StatusText v-else chip :labels="CASE_STATE" :value="row.state" /></template>
+      <template #cell-money="{ row }">
+        <div v-if="row.amount_stolen > 0" class="money"><p><strong>{{ count(row.amount_frozen) }}</strong> <span class="muted">of {{ taka(row.amount_stolen) }}</span></p><MoneyBar :parts="frozenShare(row)" /></div>
+        <span v-else class="muted">No stolen money found</span>
+      </template>
+      <template #cell-banks="{ row }"><BankMarks :banks="row.banks_involved" /></template>
+      <template #cell-opened="{ row }"><span>{{ timeOnly(row.opened_at) }}</span><p class="muted">{{ dayOnly(row.opened_at) }}</p></template>
+    </TableCard>
   </div>
 </template>
 
 <style scoped>
-.id { white-space: nowrap; }
-.id .row-link { font-size: var(--size-reading); }
-.why { width: 34%; }
+.id { font-size: var(--size-reading); white-space: nowrap; }
 .flag { margin-right: var(--space-12); font-weight: 600; }
-.why p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.money { width: 22%; min-width: 12rem; }
-.money p { margin-bottom: var(--space-4); font-variant-numeric: tabular-nums; }
-.banks { width: 20%; }
-.on-tablet { display: none; }
-@container page (max-width: 1099px) and (min-width: 900px) {
-  .sheet :is(th, td):nth-child(5) { display: none; }
-  .on-tablet { display: block; }
-  .money { min-width: 10rem; }
-}
-@container page (max-width: 899px) {
-  tr { grid-template: 'id state' auto 'why why' auto 'money money' auto 'banks opened' auto / 1fr auto; }
-  .id { grid-area: id; display: flex; align-items: baseline; gap: var(--space-12); }
-  .state { grid-area: state; place-self: center end; }
-  .why { grid-area: why; width: auto; }
-  .why > .muted { display: none; }
-  .money { grid-area: money; width: auto; margin-block: var(--space-4); }
-  .banks { grid-area: banks; width: auto; color: var(--muted); font-size: var(--size-small); }
-  .opened { grid-area: opened; align-self: end; font-size: var(--size-small); }
-}
+.reason { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.money { display: grid; gap: 6px; min-width: 9rem; font-variant-numeric: tabular-nums; }
 </style>

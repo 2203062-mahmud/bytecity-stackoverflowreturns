@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import FormError from '@/components/FormError.vue'
+import SelectMenu from '@/components/SelectMenu.vue'
 import { useAction } from '@/composables/useAction'
 import { useSession } from '@/composables/useSession'
 import { BANK_NAMES, type BankId } from '@/lib/domain'
@@ -10,6 +11,16 @@ const form = reactive({ name: '', email: '', password: '', bank: '' as BankId | 
 const ask = useAction(async () => {
   if (form.bank) await signup({ ...form, bank: form.bank })
 })
+const banks = Object.entries(BANK_NAMES).map(([value, text]) => ({ value, text }))
+const isBankMissing = ref(false)
+function chooseBank(bank: string) {
+  form.bank = bank as BankId
+  isBankMissing.value = false
+}
+function submit() {
+  isBankMissing.value = !form.bank
+  if (form.bank) void ask.run()
+}
 const isWrong = (field: string) => ask.error?.field === field || undefined
 </script>
 
@@ -18,14 +29,12 @@ const isWrong = (field: string) => ask.error?.field === field || undefined
     <h1>Ask for access</h1>
     <p>For fraud officers at a bank. An admin approves each request, and then the portal opens.</p>
   </hgroup>
-  <form @submit.prevent="ask.run()">
-    <label class="field">
+  <form @submit.prevent="submit">
+    <div class="field">
       Your bank
-      <select v-model="form.bank" required :aria-invalid="isWrong('bank')">
-        <option value="" disabled>Choose your bank</option>
-        <option v-for="(name, id) in BANK_NAMES" :key="id" :value="id">{{ name }}</option>
-      </select>
-    </label>
+      <SelectMenu label="Your bank" placeholder="Choose your bank" :options="banks" :invalid="isBankMissing || isWrong('bank')" :model-value="form.bank" @update:model-value="chooseBank" />
+      <small v-if="isBankMissing" class="problem" role="alert">Choose your bank first</small>
+    </div>
     <label class="field">Your name <input v-model.trim="form.name" autocomplete="name" required :aria-invalid="isWrong('name')" /></label>
     <label class="field">Email <input v-model.trim="form.email" type="email" autocomplete="username" required :aria-invalid="isWrong('email')" /></label>
     <label class="field">
@@ -38,3 +47,7 @@ const isWrong = (field: string) => ask.error?.field === field || undefined
   </form>
   <p class="muted">Already have an account? <RouterLink to="/login">Sign in</RouterLink></p>
 </template>
+
+<style scoped>
+.field > .problem { color: var(--critical); }
+</style>

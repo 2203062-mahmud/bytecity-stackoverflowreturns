@@ -1,18 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import SelectMenu, { type Option } from './SelectMenu.vue'
 import type { Label } from '@/lib/domain'
 
-defineProps<{ name: string; options: Record<string, Label>; value: string | undefined }>()
+const props = defineProps<{ name: string; options: Record<string, Label>; value: string | undefined }>()
 const emit = defineEmits<{ change: [value: string] }>()
+const choices = computed<Option[]>(() => [
+  { value: '', text: 'Any' },
+  ...Object.entries(props.options).map(([value, { text, tone }]) => ({ value, text, tone })),
+])
 </script>
 
 <template>
-  <select :aria-label="name" :class="{ chosen: value }" :value="value ?? ''" @change="emit('change', ($event.target as HTMLSelectElement).value)">
-    <option value="">Any {{ name.toLowerCase() }}</option>
-    <option v-for="(label, option) in options" :key="option" :value="option">{{ label.text }}</option>
-  </select>
+  <SelectMenu :label="name" show-label :options="choices" :is-set="!!value" :model-value="value ?? ''" @update:model-value="emit('change', $event)" />
 </template>
-
-<style scoped>
-.chosen { border-color: var(--primary); color: var(--primary); font-weight: 600; }
-option { color: var(--text); font-weight: 400; }
-</style>

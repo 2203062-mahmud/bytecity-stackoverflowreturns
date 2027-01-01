@@ -30,8 +30,8 @@ export function createMockServer() {
 
   /** Moves like the city's clock, but stops before the sample freeze runs out. */
   const cityNow = (): string => {
-    const minutes = Math.floor((Date.now() - startedAt) / 1000 / RUN.seconds_per_minute)
-    return new Date(Date.parse(RUN.city_now) + Math.min(minutes, 7) * 60_000).toISOString()
+    const minutes = Math.floor((Date.now() - startedAt) / 1000 / RUN.seconds_per_minute!)
+    return new Date(Date.parse(RUN.city_now!) + Math.min(minutes, 7) * 60_000).toISOString()
   }
 
   const currentUser = (): User => {

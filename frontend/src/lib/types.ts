@@ -54,7 +54,7 @@ export interface BankAccess {
 
 export interface Overview {
   run_id: string
-  city_now: string
+  city_now: string | null
   status: RunStatus
   cases: { open: number; closed: number; unsure: number }
   outcomes: Record<Outcome, number>
@@ -88,11 +88,12 @@ export interface Run {
   run_id: string
   city_run_id: string
   status: RunStatus
-  starts_at: string
-  ends_at: string
+  /** The times are empty until the city starts the run. */
+  starts_at: string | null
+  ends_at: string | null
   /** The last known city time. It stops when the run ends. */
-  city_now: string
-  seconds_per_minute: number
+  city_now: string | null
+  seconds_per_minute: number | null
   connected_banks: BankId[]
   case_count: number
 }
@@ -168,7 +169,7 @@ export interface Freeze {
 
 export interface CaseDetail extends CaseSummary {
   view: 'ADMIN' | 'CALLER_BANK' | 'TRAIL_BANK'
-  city_now: string
+  city_now: string | null
   messages?: CaseMessage[]
   summary?: string
   accounts: CaseAccount[]

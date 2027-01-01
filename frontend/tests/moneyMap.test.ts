@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { endingFirst, nextToEnd, timeLeft } from '@/lib/countdown'
 import { moneyStatement, partsOfTotals, sharesOf } from '@/lib/moneyLine'
 import { CARD, drawMoneyMap, partsOfStop, type MoneyDrawing } from '@/lib/moneyMap'
+import { clockOf } from '@/lib/runClock'
 import type { Freeze, MoneyMap } from '@/lib/types'
 
 const totals = { stolen: 0, frozen: 0, cashed_out: 0, at_merchants: 0, not_frozen: 0 }
@@ -113,6 +114,15 @@ describe('money line', () => {
     [{ stolen: 0, frozen: 0 }, false, 'No stolen money found so far'],
     [{ stolen: 0, frozen: 0 }, true, 'No stolen money was found'],
   ])('%o', (money, isClosed, text) => expect(moneyStatement(money, isClosed)).toBe(text))
+})
+
+describe('the clock of a run', () => {
+  const run = { starts_at: '2027-01-01T23:00:00+06:00', ends_at: '2027-01-02T00:00:00+06:00', status: 'RUNNING' as const }
+  it('counts down, and copes with the empty times of a run that has not started', () => {
+    expect(clockOf(run, '2027-01-01T23:45:00+06:00')).toEqual({ state: 'running', progress: 0.75, minutesLeft: 15 })
+    expect(clockOf({ starts_at: null, ends_at: null, status: 'JOINING' }, null)).toEqual({ state: 'before', progress: 0, minutesLeft: 0 })
+    expect(clockOf({ ...run, status: 'ENDED' }, null).state).toBe('over')
+  })
 })
 
 describe('time left on a freeze', () => {

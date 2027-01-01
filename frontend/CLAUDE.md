@@ -7,7 +7,8 @@ The look is a bank's case file under a setting sun: calm, dense and ruled with t
 - Pages are full screen. Nothing sits in a centred column: panes reach both edges and are split by 1px lines. Text inside a pane keeps `--gutter` from the edge.
 - Overview is the exception: a board of cards (`AppCard`, 12px corners, 1px border, no shadow) under a sunset banner. Each card shows its subject in its own way, never as a row of equal number boxes.
 - Every other page starts with a tinted band (`PageBand`) that leads with one fact in `--size-hero`, never with a row of equal cards.
-- Lists use the `.sheet` table. The whole row opens its item (`.row-link`). Below 900px each row becomes a small block, and no data is dropped.
+- Every table is a `DataTable`, and every list page is a `TableCard`: a card with a `FilterBar`, the table and the page numbers, starting on the band (`PageBand lap`). Never write a `<table>` by hand. The whole row opens its item, the state is a chip (`StatusText chip`), and without room for columns each row becomes a block.
+- Filters are dropdowns in the `FilterBar`. Every dropdown is a `SelectMenu`, never the browser's `<select>`.
 - Pages adapt with `@container page`, because the sidebar changes how much room they have. Use `@media` only for phones.
 - Elsewhere, no boxes on page content, and no shadows anywhere on it. Only menus, dialogs and messages float.
 
