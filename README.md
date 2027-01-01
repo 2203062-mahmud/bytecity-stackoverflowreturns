@@ -34,3 +34,17 @@ The full brief is in [problemset/problemset.md](problemset/problemset.md), and o
    uv sync
    uv run pytest
    ```
+
+## Docker image
+
+One small image holds the backend and the built front end. It runs the migrations when it starts.
+
+```
+docker build -t golden-hour .
+docker run -d --name golden-hour --restart unless-stopped -p 8000:8000 --env-file .env -e DATABASE_URL=<address> golden-hour
+```
+
+- Inside a container, `127.0.0.1` is the container itself. Use an address of Postgres (`DATABASE_URL`) and of the
+  Test Runner (`CITY_URL`) that the container can reach.
+- It listens on `PORT`, which is 8000 unless the host sets it. The health check is `/healthz`.
+- Run one copy only, always on.
