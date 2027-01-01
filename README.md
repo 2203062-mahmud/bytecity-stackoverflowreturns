@@ -9,7 +9,7 @@ The full brief is in [problemset/problemset.md](problemset/problemset.md), and o
 | --- | --- |
 | `backend/` | Event API, case workers and AI (not started) |
 | `frontend/` | Admin panel and bank portal (not started) |
-| `docs/` | Architecture notes and diagrams |
+| `docs/` | [API reference](docs/api.md), [bank rules](docs/bank-rules.md) and diagrams |
 | `data/` | Downloaded bank documents. Local only, not committed |
 
 ## Local setup
