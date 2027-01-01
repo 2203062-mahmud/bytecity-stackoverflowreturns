@@ -3,6 +3,8 @@ from datetime import date, datetime
 from app.llm import create_llm_service
 from app.llm.contract import (
     AccountReviewInput,
+    BankRecord,
+    CallerAnswerInput,
     ClosingInput,
     DocumentInput,
     FileInput,
@@ -12,6 +14,7 @@ from app.llm.contract import (
     LLMService,
     MessageInput,
     QuestionInput,
+    TransferDirection,
     Verdict,
 )
 from app.llm.fallback import FallbackLLMService
@@ -84,3 +87,17 @@ async def test_document_without_a_model_gives_no_rules():
     compiled = (await FallbackLLMService().compile_document(document)).output
     assert compiled.policies == []
     assert compiled.unsure_about
+
+
+async def test_no_claim_is_supported_without_a_model():
+    answer = CallerAnswerInput(
+        info="RECENT_ACTIVITY",
+        text="I paid 500 for lunch",
+        asked_at=NOW,
+        records=[
+            BankRecord(id="TX-1", at=NOW, direction=TransferDirection.OUT, amount=500, other="DW-1")
+        ],
+    )
+    reading = (await FallbackLLMService().read_caller_answer(answer)).output
+    assert reading.claims == []
+    assert reading.unsure_about

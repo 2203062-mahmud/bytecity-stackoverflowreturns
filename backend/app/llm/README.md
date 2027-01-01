@@ -4,7 +4,7 @@ Work only inside `backend/app/llm/` and `backend/tests/llm/`. The rest of the ba
 
 ## Your job
 
-Write a class with the six methods of `LLMService`, then return it from `create_llm_service()` in [\_\_init\_\_.py](__init__.py). Until then, the backend runs on [fallback.py](fallback.py).
+Write a class with the seven methods of `LLMService`, then return it from `create_llm_service()` in [\_\_init\_\_.py](__init__.py). Until then, the backend runs on [fallback.py](fallback.py).
 
 | Method | Model | Build order |
 | --- | --- | ---: |
@@ -14,6 +14,7 @@ Write a class with the six methods of `LLMService`, then return it from `create_
 | `write_closing` | `FAST` | 4 |
 | `read_file` | `FAST`, with vision for a scan | 5 |
 | `answer_question` | `FAST` | 6 |
+| `read_caller_answer` | `STRONG` | 7 |
 
 Suggested files: `gateway.py` (HTTP calls, retries, cost), `service.py` (the class), and one file for each prompt in `prompts/`.
 
