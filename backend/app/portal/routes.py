@@ -1,7 +1,7 @@
 """Admin and bank-portal reads. Hidden fields are removed here, not in the page."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -33,7 +33,7 @@ from app.llm.contract import Verdict
 from app.portal.auth import BANKS, require_admin, require_officer
 from app.portal.costs import cost_report
 from app.portal.guard import page
-from app.portal.money_map import CASH, UNKNOWN, draw_money_map
+from app.portal.money_map import CASH, UNKNOWN, cashed_out, draw_money_map
 from app.rules.force import LibraryDocument, force_of
 
 router = APIRouter()
@@ -56,6 +56,20 @@ class CorrectionBody(BaseModel):
     decision_id: uuid.UUID
     correct_verdict: Verdict
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class NoticeBody(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str = Field(min_length=1)
+    body: str = Field(min_length=1)
+    starts_on: date | None = None
+    ends_on: date | None = None
+
+    def check_days(self) -> None:
+        if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
+            message = "The last day can't be before the first day."
+            raise ApiError(400, "INVALID_VALUE", message, "ends_on")
 
 
 def _mask(account: str) -> str:
@@ -205,6 +219,20 @@ async def overview(request: Request, run_id: str | None = None) -> dict:
         cases = list(await session.scalars(select(Case).where(Case.run_id == run.id)))
         freezes = list(await session.scalars(select(Freeze).where(Freeze.run_id == run.id)))
         cost = await _cost_of(session, LLMCallRow.run_id == run.id)
+        unsure = await session.scalar(
+            select(func.count(Decision.case_id.distinct())).where(
+                Decision.run_id == run.id, Decision.unsure.is_(True)
+            )
+        )
+        flows = list(await session.scalars(select(MoneyFlow).where(MoneyFlow.run_id == run.id)))
+        stolen_refs = [case.transfer_ref for case in cases if case.amount_stolen]
+        thefts = list(
+            await session.scalars(
+                select(SeenTransfer).where(
+                    SeenTransfer.run_id == run.id, SeenTransfer.ref.in_(stolen_refs)
+                )
+            )
+        )
     outcomes = {
         name: 0
         for name in [
@@ -227,13 +255,13 @@ async def overview(request: Request, run_id: str | None = None) -> dict:
         "cases": {
             "open": sum(1 for c in cases if c.state != "CLOSED"),
             "closed": sum(1 for c in cases if c.state == "CLOSED"),
-            "unsure": 0,
+            "unsure": unsure,
         },
         "outcomes": outcomes,
         "money": {
             "stolen": sum(c.amount_stolen for c in cases),
             "frozen": sum(f.amount for f in freezes if f.status == "ACTIVE"),
-            "cashed_out": 0,
+            "cashed_out": cashed_out(thefts, flows),
         },
         "failures": await _failure_count(request, run.id),
         "llm_cost_usd": cost,
@@ -472,14 +500,7 @@ async def one_case(case_id: str, request: Request) -> dict:
         if view != "TRAIL_BANK" or (d.account_id and d.account_id.startswith(_prefix(own)))
     ]
     body["freezes"] = [
-        {
-            "freeze_id": f.city_freeze_id,
-            "account": f.account_id,
-            "amount": f.amount,
-            "kind": f.kind,
-            "status": f.status,
-            "basis": f.basis,
-        }
+        _freeze(f)
         for f in freezes
         if view == "ADMIN" or f.bank == own or f.account_id.startswith(_prefix(own) or "")
     ]
@@ -677,63 +698,62 @@ async def list_freezes(
             continue
         if user.role != "ADMIN" and bank != user.bank:
             continue
-        items.append(
-            {
-                "freeze_id": freeze.city_freeze_id,
-                "case_id": str(freeze.case_id),
-                "bank": bank,
-                "account": freeze.account_id,
-                "amount": freeze.amount,
-                "kind": freeze.kind,
-                "status": freeze.status,
-                "basis": freeze.basis,
-                "expires_at": freeze.expires_at.isoformat() if freeze.expires_at else None,
-                "needs": ["POLICE_REPORT"] if freeze.kind == "TEMPORARY" else [],
-            }
-        )
+        items.append(_freeze(freeze))
     return page(items, limit, offset)
 
 
+def _freeze(row: Freeze) -> dict:
+    return {
+        "freeze_id": row.city_freeze_id,
+        "case_id": str(row.case_id),
+        "bank": row.bank or _bank_of(row.account_id) or "",
+        "account": row.account_id,
+        "amount": row.amount,
+        "kind": row.kind,
+        "status": row.status,
+        "basis": row.basis,
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+        "needs": ["POLICE_REPORT"] if row.kind == "TEMPORARY" else [],
+    }
+
+
 @router.get("/api/notices")
-async def list_notices(request: Request) -> dict:
+async def list_notices(request: Request, limit: int = 20, offset: int = 0) -> dict:
     user = await require_officer(request)
     if user.role != "OFFICER":
         raise ApiError(403, "FORBIDDEN", "Notices belong to a bank officer.")
     async with request.app.state.database.sessions() as session:
-        rows = list(await session.scalars(select(Notice).where(Notice.bank == user.bank)))
-    return {"items": [_notice(row) for row in rows]}
+        rows = await session.scalars(
+            select(Notice).where(Notice.bank == user.bank).order_by(Notice.updated_real.desc())
+        )
+        items = [_notice(row) for row in rows]
+    return page(items, limit, offset)
 
 
 @router.post("/api/notices", status_code=201)
-async def add_notice(request: Request) -> dict:
+async def add_notice(request: Request, body: NoticeBody) -> dict:
     user = await require_officer(request)
     if user.role != "OFFICER":
         raise ApiError(403, "FORBIDDEN", "Notices belong to a bank officer.")
-    body = await request.json()
+    body.check_days()
     async with request.app.state.database.sessions.begin() as session:
-        row = Notice(
-            bank=user.bank,
-            title=body["title"],
-            body=body["body"],
-            starts_on=body.get("starts_on"),
-            ends_on=body.get("ends_on"),
-            updated_by=user.id,
-        )
+        row = Notice(bank=user.bank, updated_by=user.id, **dict(body))
         session.add(row)
         await session.flush()
         return _notice(row)
 
 
 @router.put("/api/notices/{notice_id}")
-async def edit_notice(notice_id: str, request: Request) -> dict:
+async def edit_notice(notice_id: str, request: Request, body: NoticeBody) -> dict:
     user = await require_officer(request)
-    body = await request.json()
+    body.check_days()
     async with request.app.state.database.sessions.begin() as session:
         row = await session.get(Notice, uuid.UUID(notice_id))
         if row is None or row.bank != user.bank:
             raise ApiError(404, "NOT_FOUND", "There is no such notice.")
-        row.title, row.body = body["title"], body["body"]
-        row.updated_by = user.id
+        row.title, row.body = body.title, body.body
+        row.starts_on, row.ends_on = body.starts_on, body.ends_on
+        row.updated_by, row.updated_real = user.id, datetime.now(UTC)
         return _notice(row)
 
 

@@ -60,12 +60,9 @@ def draw_money_map(
     hops = [(victim, first)]
     hops += [(nodes[flow.account_id], hop) for flow in flows for hop in flow.sent_on]
     edges = []
-    cashed_out = 0
     for source, hop in sorted(hops, key=lambda item: item[1]["at"]):
         target = stop(hop["to_account"], hop["to_bank"], "RECEIVER")
-        if target["role"] == CASH:
-            cashed_out += hop["stolen_part"]
-        elif hop["to_account"] == UNKNOWN:
+        if hop["to_account"] == UNKNOWN and target["role"] != CASH:
             target["stolen_left"] += hop["stolen_part"]
         edges.append(
             {
@@ -80,8 +77,16 @@ def draw_money_map(
     return {
         "nodes": list(nodes.values()),
         "edges": edges,
-        "totals": _totals(theft.amount, list(nodes.values()), cashed_out),
+        "totals": _totals(theft.amount, list(nodes.values()), cashed_out([theft], flows)),
     }
+
+
+def cashed_out(thefts: list[SeenTransfer], flows: list[MoneyFlow]) -> int:
+    """Stolen money that was taken out, by the thief at once or from an account on the way."""
+    at_once = sum(t.amount for t in thefts if CASH in (t.to_account, t.to_bank))
+    hops = [hop for flow in flows for hop in flow.sent_on]
+    later = sum(h["stolen_part"] for h in hops if CASH in (h["to_account"], h["to_bank"]))
+    return at_once + later
 
 
 def _role(flow: MoneyFlow, honest_shops: set[str]) -> str:
@@ -90,7 +95,7 @@ def _role(flow: MoneyFlow, honest_shops: set[str]) -> str:
     return "MERCHANT" if flow.account_id in honest_shops else "RECEIVER"
 
 
-def _totals(stolen: int, nodes: list[dict], cashed_out: int) -> dict:
+def _totals(stolen: int, nodes: list[dict], cash: int) -> dict:
     def loose(at_shops: bool) -> int:
         return sum(
             node["stolen_left"] - node["frozen"]
@@ -101,7 +106,7 @@ def _totals(stolen: int, nodes: list[dict], cashed_out: int) -> dict:
     return {
         "stolen": stolen,
         "frozen": sum(node["frozen"] for node in nodes),
-        "cashed_out": cashed_out,
+        "cashed_out": cash,
         "at_merchants": loose(at_shops=True),
         "not_frozen": loose(at_shops=False),
     }

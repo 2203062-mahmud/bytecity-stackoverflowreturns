@@ -36,6 +36,8 @@ async def answer_from_documents(services: Services, run_id, payload: dict, langu
         if score > best_score:
             best, best_score = document, score
     for notice in notices:
+        if (notice.starts_on and on < notice.starts_on) or (notice.ends_on and on > notice.ends_on):
+            continue
         score = sum(
             1 for word in words if word in notice.title.lower() or word in notice.body.lower()
         )
